@@ -37,7 +37,8 @@ $ATTR = json_encode($C['attribution'] ?? ['7d_click', '1d_view']);
 function db(): PDO {
     static $p = null; if ($p) return $p;
     $e = [];
-    foreach (@file('/etc/montera-ads-db.env', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $l)
+    foreach (@file(getenv('MONTERA_ADS_DB_ENV') ?: '/etc/montera-ads-db.env',   // [upsert 23 Nov] uji: MONTERA_ADS_DB_ENV=berkas env DB uji
+             FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $l)
         if (strpos($l, '=') !== false) { [$k, $v] = explode('=', $l, 2); $e[trim($k)] = trim($v, " \t\"'"); }
     $p = new PDO('mysql:host=' . ($e['DB_HOST'] ?? 'localhost') . ';dbname=' . ($e['DB_NAME'] ?? 'montera_ads') . ';charset=utf8mb4',
         $e['DB_USER'] ?? '', $e['DB_PASS'] ?? '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
@@ -218,6 +219,33 @@ function insert_rows(PDO $db, string $table, array $cols, array $rows): void {
     }
 }
 
+/** [upsert 23 Nov 2026, Mufti] Ganti data 1 akun x rentang tanggal TANPA hapus-isi-ulang semua baris (dulu +-450 rb baris/hari ke binlog).
+ *  Hasil akhir tabel SAMA PERSIS dengan cara lama (DELETE act_id+rentang lalu INSERT baris baru):
+ *  baris baru masuk tabel sementara (TEMPORARY, tidak ke binlog), lalu hanya yang beda yang ditulis; konversi & pembulatan oleh MySQL sendiri:
+ *  hapus baris lama yang tidak ada lagi, UPDATE baris yang nilainya berubah (<=> per kolom), INSERT baris baru. Baris sama = tidak ditulis.
+ *  Kunci tabel sementara = kunci tabel asli -> baris dobel dari Meta tetap gagal seperti dulu (transaksi dibatalkan). */
+function tulis_beda(PDO $db, string $table, array $key, array $rows, string $id, string $since, string $until): array {
+    $tmp = "tmp_$table";
+    $db->exec("DROP TEMPORARY TABLE IF EXISTS $tmp");
+    $db->exec("CREATE TEMPORARY TABLE $tmp LIKE $table");
+    if ($rows) insert_rows($db, $tmp, array_keys($rows[0]), $rows);
+    $cols = array_column($db->query("SHOW COLUMNS FROM $table")->fetchAll(), 'Field');
+    $on = implode(' AND ', array_map(fn($k) => "t.`$k` = n.`$k`", $key));
+    $isi = array_values(array_diff($cols, $key));
+    $sama = implode(' AND ', array_map(fn($c) => "t.`$c` <=> n.`$c`", $isi));
+    // sama dengan cara lama: kunci yang sudah dipakai akun lain / di luar rentang = gagal duplicate (dulu INSERT gagal), bukan diam-diam ditimpa
+    $q = $db->prepare("SELECT COUNT(*) FROM $tmp n JOIN $table t ON $on WHERE NOT (t.act_id = ? AND t.tanggal BETWEEN ? AND ?)");
+    $q->execute([$id, $since, $until]);
+    if ((int) $q->fetchColumn() > 0) throw new RuntimeException("$table: kunci duplikat di luar akun/rentang ini");
+    $q = $db->prepare("DELETE t FROM $table t LEFT JOIN $tmp n ON $on WHERE t.act_id = ? AND t.tanggal BETWEEN ? AND ? AND n.`{$key[0]}` IS NULL");
+    $q->execute([$id, $since, $until]); $hapus = $q->rowCount();
+    $ubah = $db->exec("UPDATE $table t JOIN $tmp n ON $on SET " . implode(', ', array_map(fn($c) => "t.`$c` = n.`$c`", $isi)) . " WHERE NOT ($sama)");
+    $daftar = implode(',', array_map(fn($c) => "`$c`", $cols));
+    $baru = $db->exec("INSERT INTO $table ($daftar) SELECT " . implode(',', array_map(fn($c) => "n.`$c`", $cols)) . " FROM $tmp n LEFT JOIN $table t ON $on WHERE t.`{$key[0]}` IS NULL");
+    $db->exec("DROP TEMPORARY TABLE IF EXISTS $tmp");
+    return ['hapus' => $hapus, 'ubah' => (int) $ubah, 'baru' => (int) $baru, 'sama' => count($rows) - (int) $ubah - (int) $baru];
+}
+
 /* ---------- 1 akun (proses anak) ---------- */
 function sync_account(array $C, array $acc, string $since, string $until, string $mode): int {
     $db = db();
@@ -308,10 +336,9 @@ function sync_account(array $C, array $acc, string $since, string $until, string
         $accRows = []; foreach ($accI as $r) $accRows[] = ['act_id' => $id, 'tanggal' => $r['date_start']] + metrics_akun($r, $aturan);
 
         $db->beginTransaction();
-        foreach (['ins_ad' => $adRows, 'ins_campaign' => $campRows, 'ins_account' => $accRows] as $tb => $rows) {
-            $db->prepare("DELETE FROM $tb WHERE act_id=? AND tanggal BETWEEN ? AND ?")->execute([$id, $since, $until]);
-            if ($rows) insert_rows($db, $tb, array_keys($rows[0]), $rows);
-        }
+        $tulis = [];   // [upsert 23 Nov] hanya baris yang berubah yang ditulis (dulu DELETE + INSERT semua)
+        foreach (['ins_ad' => [$adRows, ['ad_id', 'tanggal']], 'ins_campaign' => [$campRows, ['campaign_id', 'tanggal']], 'ins_account' => [$accRows, ['act_id', 'tanggal']]] as $tb => [$rows, $kunci])
+            $tulis[$tb] = tulis_beda($db, $tb, $kunci, $rows, $id, $since, $until);
         $cov = $db->prepare('INSERT INTO ins_cover (act_id, tanggal, ditarik_at) VALUES (?,?,NOW()) ON DUPLICATE KEY UPDATE ditarik_at=NOW()');
         foreach (days_between($since, $until) as $d) $cov->execute([$id, $d]);
         $db->commit();
@@ -319,7 +346,8 @@ function sync_account(array $C, array $acc, string $since, string $until, string
         $db->prepare("UPDATE ins_sync_log SET selesai=NOW(), status='ok', baris_ad=?, baris_campaign=?, baris_account=?, token_key=?, cara=? WHERE id=?")
            ->execute([count($adRows), count($campRows), count($accRows), $tokKey, mb_substr(implode(' ', array_unique($cara)), 0, 120), $logId]);
         $db->prepare("UPDATE ins_status SET token_key=?, token_status='ok', terakhir_ok_at=NOW(), error_terakhir=NULL WHERE act_id=?")->execute([$tokKey, $id]);
-        say(sprintf('%-26s ok  %s..%s  ad %d · campaign %d · account %d  (%s, %.1f dtk)', mb_substr($acc['name'], 0, 26), $since, $until, count($adRows), count($campRows), count($accRows), $tokKey, microtime(true) - $t0));
+        $tl = array_sum(array_map(fn($x) => $x['hapus'] + $x['ubah'] + $x['baru'], $tulis));
+        say(sprintf('%-26s ok  %s..%s  ad %d · campaign %d · account %d  (%s, %.1f dtk) · ditulis %d baris', mb_substr($acc['name'], 0, 26), $since, $until, count($adRows), count($campRows), count($accRows), $tokKey, microtime(true) - $t0, $tl));
         return 0;
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
