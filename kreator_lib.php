@@ -16,10 +16,11 @@ const KR_KATEGORI = ['TESTING', 'OPPORTUNITY', 'HIGH POTENTIAL', 'NOT PERFORMING
 const KR_BELUM = 'Belum ada kode';
 const KR_POLA = '/^([A-Za-z#@][A-Za-z0-9_.#@]*(?: [A-Za-z#@][A-Za-z0-9_.#@]*)*) (\d{1,3})([A-Za-z]{1,2})(?: B\d+)?(?:-\d+)?(?: - (?:Copy|Salin)(?: \d+)?)*\s*$/';
 
-/** DB: produksi (lib.php ma_db). Uji CLI: KREATOR_UJI=1 → montera_ads_uji lewat socket root. */
+/** DB: produksi (lib.php ma_db). Uji CLI / server uji lokal (php -S): KREATOR_UJI=1 → montera_ads_uji lewat socket root. */
+function kr_uji(): bool { return in_array(PHP_SAPI, ['cli', 'cli-server'], true) && getenv('KREATOR_UJI') === '1'; }
 function kr_db(): PDO {
     static $p = null; if ($p) return $p;
-    if (PHP_SAPI === 'cli' && getenv('KREATOR_UJI') === '1') {
+    if (kr_uji()) {
         $p = new PDO('mysql:unix_socket=/var/run/mysqld/mysqld.sock;dbname=montera_ads_uji;charset=utf8mb4', 'root', '',
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
         $p->exec("SET time_zone = '+07:00'");
@@ -73,11 +74,68 @@ function kr_konten(string $ad, string $cmp): string {
 }
 function kr_konten_kunci(string $konten): string { return strtolower(preg_replace('/[\s_.]+/', '', $konten)); }
 
-/** [kode => ['id','kode','nama','aktif']] */
+/* [kode-nama 23 Nov, Mufti] SATU SUMBER dengan creator.skinlyfe.id (Video Iklan): kreator tim konten dikenali dari NAMA di nama iklan / ad set /
+   campaign — tabel creator_db.iklan_kode (kode → anggota, diubah admin di creator.skinlyfe.id/?p=iklan). Aturan sama persis dengan creator:
+   kode = kata utuh (huruf besar/kecil sama) DIIKUTI nomor konten ("aura 02TP", "Junita Stitch 01"); disebut tanpa nomor ("aura si Fuji") = tidak dibaca.
+   Tiap anggota itu punya baris di tabel kreator dengan kode "#<kode anggota>" (mis. #JN) supaya bisa dipilih di "Set kreator" (manual, kreator_manual).
+   Kode huruf lama (D/R/L/K, akhiran nomor konten) tetap jalan. Iklan yang cocok > 1 kreator (nama + kode huruf beda orang, atau 2 nama) = "ambigu"
+   → masuk "Belum ada kode" (tidak ditebak), bisa diatur manual. */
+const KR_CREATOR_DB = 'creator_db';
+const KR_CREATOR_DB_UJI = 'creator_uji';
+function kr_cocok_nama(string $teks, string $kode): bool {
+    return (bool)preg_match('/(^|[^a-z0-9])' . preg_quote($kode, '/') . '([^a-z][^0-9]{0,25})?\d/iu', $teks);
+}
+/** [['kode','nama','member_id','member_kode']] kode nama aktif dari creator; gagal baca (izin DB) → [] + kr_kode_nama_galat() */
+function kr_kode_nama(PDO $db): array {
+    static $c = null; if ($c !== null) return $c;
+    $cdb = kr_uji() ? KR_CREATOR_DB_UJI : KR_CREATOR_DB;
+    try {
+        $c = $db->query("SELECT k.kode, m.name nama, m.id member_id, m.code member_kode FROM `$cdb`.iklan_kode k JOIN `$cdb`.members m ON m.id = k.member_id
+                         WHERE k.aktif = 1 ORDER BY CHAR_LENGTH(k.kode) DESC, k.kode")->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) { $c = []; kr_kode_nama_galat('Kode nama kreator dari creator.skinlyfe.id tidak terbaca: ' . $e->getMessage()); }
+    return $c;
+}
+function kr_kode_nama_galat(?string $set = null): ?string { static $g = null; if ($set !== null) $g = $set; return $g; }
+/** kode baris kreator untuk anggota creator: "#" + kode anggota (maks 3 huruf), cadangan "#<id>" */
+function kr_kode_anggota(array $k): string {
+    $x = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string)$k['member_kode']), 0, 3));
+    return '#' . ($x !== '' ? $x : (string)$k['member_id']);
+}
+
+/** [kode => ['id','kode','nama','aktif']]; anggota creator yang punya kode nama tapi belum ada di tabel kreator → ditambahkan (INSERT saja, dicatat) */
 function kr_daftar(PDO $db): array {
+    static $sinkron = false;
+    if (!$sinkron) {
+        $sinkron = true;
+        $ada = $db->query("SELECT kode FROM kreator")->fetchAll(PDO::FETCH_COLUMN);
+        $ada = array_flip(array_map('strtoupper', $ada));
+        $baru = [];
+        foreach (kr_kode_nama($db) as $k) { $kk = kr_kode_anggota($k); if (!isset($ada[$kk]) && !isset($baru[$kk])) $baru[$kk] = $k['nama']; }
+        foreach ($baru as $kk => $nm) {
+            $db->prepare("INSERT IGNORE INTO kreator (kode, nama, aktif, diubah_oleh, diubah_at) VALUES (?,?,1,'creator.skinlyfe.id (kode nama)',NOW())")->execute([$kk, mb_substr($nm, 0, 60)]);
+            $db->prepare("INSERT INTO kreator_log (jenis, lama, baru, oleh, waktu) VALUES ('kode','(baru)',?, 'creator.skinlyfe.id', NOW())")->execute(["$kk = $nm (kode nama dari creator.skinlyfe.id)"]);
+        }
+    }
     $o = [];
     foreach ($db->query("SELECT id, kode, nama, aktif FROM kreator ORDER BY nama") as $r) $o[strtoupper($r['kode'])] = $r;
     return $o;
+}
+
+/** set manual 1 iklan/konten/campaign (dipakai kreator.php & creator.skinlyfe.id); FALSE = kunci tidak valid. Panggil di dalam transaksi. */
+function kr_set_manual(PDO $db, string $lv, string $kunci, string $label, ?int $kid, ?string $baru, string $user): bool {
+    if (!in_array($lv, ['ad', 'konten', 'campaign'], true)) return FALSE;
+    $kunci = trim($kunci); $label = mb_substr(trim($label), 0, 500); $kini = date('Y-m-d H:i:s');
+    if ($lv === 'konten') $kunci = kr_konten_kunci($kunci);
+    if ($kunci === '' || $kunci === kr_konten_kunci('(tanpa naming)') || ($lv !== 'konten' && !preg_match('/^\d{5,32}$/', $kunci))) return FALSE;
+    $md5 = md5($kunci);
+    $q = $db->prepare("SELECT k.nama FROM kreator_manual m LEFT JOIN kreator k ON k.id = m.kreator_id WHERE m.level = ? AND m.kunci_md5 = ? FOR UPDATE"); $q->execute([$lv, $md5]);
+    $lama = $q->fetchColumn();
+    $db->prepare("INSERT INTO kreator_manual (level, kunci, kunci_md5, label, kreator_id, oleh, waktu) VALUES (?,?,?,?,?,?,?)
+                  ON DUPLICATE KEY UPDATE label = VALUES(label), kreator_id = VALUES(kreator_id), oleh = VALUES(oleh), waktu = VALUES(waktu)")
+       ->execute([$lv, $kunci, $md5, $label, $kid, $user, $kini]);
+    $db->prepare("INSERT INTO kreator_log (jenis, level, kunci, label, lama, baru, oleh, waktu) VALUES ('manual',?,?,?,?,?,?,?)")
+       ->execute([$lv, $kunci, $label, $lama ?: '(otomatis)', $baru ?: '(otomatis)', $user, $kini]);
+    return TRUE;
 }
 
 /** manual: ['ad' => [kunci => row], 'nama' => [...], 'campaign' => [...]] (kreator_id NULL = dikembalikan ke otomatis, diabaikan) */
@@ -94,7 +152,17 @@ function kr_tentukan(array $ad, array $daftar, array $manual): array {
     foreach ([['ad', (string)$ad['ad_id'], 'manual-iklan'], ['konten', $kk, 'manual-konten'], ['campaign', (string)$ad['campaign_id'], 'manual-campaign']] as [$lv, $k, $src])
         if (isset($manual[$lv][$k])) { $m = $manual[$lv][$k]; return ['nama' => $m['nama'], 'kode' => $m['kode'], 'sumber' => $src, 'oleh' => $m['oleh'], 'waktu' => $m['waktu']]; }
     $kode = kr_kode((string)$ad['ad_name']);
-    if ($kode !== null && isset($daftar[$kode]) && (int)$daftar[$kode]['aktif'] === 1) return ['nama' => $daftar[$kode]['nama'], 'kode' => $kode, 'sumber' => 'kode', 'oleh' => null, 'waktu' => null];
+    $hurufOk = $kode !== null && isset($daftar[$kode]) && (int)$daftar[$kode]['aktif'] === 1;
+    // [kode-nama 23 Nov] nama kreator (kode dari creator.skinlyfe.id) di nama iklan / ad set / campaign
+    $orang = [];
+    foreach (kr_kode_nama(kr_db()) as $k)
+        foreach ([(string)$ad['ad_name'], (string)($ad['adset_name'] ?? ''), (string)($ad['campaign_name'] ?? '')] as $t)
+            if (kr_cocok_nama($t, (string)$k['kode'])) { $orang[$k['nama']] = ['kode' => kr_kode_anggota($k), 'tanda' => $k['nama'] . ' (nama "' . $k['kode'] . '")']; break; }
+    if ($hurufOk && !isset($orang[$daftar[$kode]['nama']])) $orang[$daftar[$kode]['nama']] = ['kode' => $kode, 'tanda' => $daftar[$kode]['nama'] . ' (kode ' . $kode . ')', 'huruf' => true];
+    if (count($orang) > 1)
+        return ['nama' => KR_BELUM, 'kode' => null, 'sumber' => 'ambigu', 'oleh' => null, 'waktu' => null, 'alasan' => 'cocok lebih dari 1 kreator: ' . implode(' + ', array_column($orang, 'tanda'))];
+    if ($orang && empty(reset($orang)['huruf'])) { $n = array_key_first($orang); return ['nama' => $n, 'kode' => $orang[$n]['kode'], 'sumber' => 'kode-nama', 'oleh' => null, 'waktu' => null]; }
+    if ($hurufOk) return ['nama' => $daftar[$kode]['nama'], 'kode' => $kode, 'sumber' => 'kode', 'oleh' => null, 'waktu' => null];
     if ($kode !== null) return ['nama' => 'Kode tidak dikenal: ' . $kode, 'kode' => $kode, 'sumber' => 'tidak-dikenal', 'oleh' => null, 'waktu' => null];
     return ['nama' => KR_BELUM, 'kode' => null, 'sumber' => 'belum', 'oleh' => null, 'waktu' => null];
 }
@@ -179,7 +247,7 @@ function kr_tanpa_kode(PDO $db): array {
                      WHERE x.spend > 0 AND x.tanggal >= CURDATE() - INTERVAL 30 DAY
                      GROUP BY x.ad_id HAVING spend_baru > 0 AND pertama >= CURDATE() - INTERVAL 7 DAY ORDER BY pertama DESC, spend_baru DESC");
     $o = [];
-    foreach ($q->fetchAll() as $r) if (kr_tentukan($r, $daftar, $manual)['sumber'] === 'belum') $o[] = $r;
+    foreach ($q->fetchAll() as $r) if (in_array(kr_tentukan($r, $daftar, $manual)['sumber'], ['belum', 'ambigu'], true)) $o[] = $r;   // [kode-nama] ambigu ikut diperingatkan
     return $o;
 }
 

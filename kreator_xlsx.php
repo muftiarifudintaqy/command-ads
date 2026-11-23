@@ -63,7 +63,7 @@ foreach ($iklan as $i => $a) { $r = $i + 2;
 $ws = $ss->createSheet(); $ws->setTitle('Belum ada kreator');
 $rows = [];
 foreach ($belum as $a) $rows[] = [$a['ad_name'], $a['campaign_name'], $a['akun'], ucfirst((string)$a['merek']), $a['mulai'] ? date('d/m/Y', strtotime($a['mulai'])) : '',
-    $a['status'] === 'ACTIVE' ? 'Aktif' : kr_status_teks($a['status']), round($a['spend']), round($a['omset']), $roasNilai($a['roas']), $a['purch'], $a['kreator']['sumber'] === 'tidak-dikenal' ? $a['kreator']['nama'] : 'Tanpa kode'];
+    $a['status'] === 'ACTIVE' ? 'Aktif' : kr_status_teks($a['status']), round($a['spend']), round($a['omset']), $roasNilai($a['roas']), $a['purch'], $a['kreator']['sumber'] === 'tidak-dikenal' ? $a['kreator']['nama'] : ($a['kreator']['sumber'] === 'ambigu' ? 'Ambigu: ' . ($a['kreator']['alasan'] ?? '') : 'Tanpa kode')];
 $tabel($ws, [$per === 'konten' ? 'Nama konten' : 'Nama iklan', 'Campaign', 'Akun', 'Brand', 'Mulai tayang', 'Status', 'Spent', 'Omset', 'ROAS', 'Purchase', 'Keterangan'],
     $rows, ['G' => $RP, 'H' => $RP, 'I' => $ROAS, 'J' => $ANGKA], ['A' => 40, 'B' => 44, 'C' => 24, 'G' => 15, 'H' => 16, 'K' => 24]);
 

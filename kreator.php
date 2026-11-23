@@ -32,21 +32,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || ($UJI && getenv('KREATOR_PO
     try {
         $aksi = (string)($in['aksi'] ?? '');
         // satu baris set manual (dipakai set satu-satu & set banyak sekaligus); FALSE = kunci tidak valid
-        $simpan = function (string $lv, string $kunci, string $label, ?int $kid, ?string $baru) use ($db, $user, $kini) {
-            if (!in_array($lv, ['ad', 'konten', 'campaign'], true)) return FALSE;
-            $kunci = trim($kunci); $label = mb_substr(trim($label), 0, 500);
-            if ($lv === 'konten') $kunci = kr_konten_kunci($kunci);
-            if ($kunci === '' || $kunci === kr_konten_kunci('(tanpa naming)') || ($lv !== 'konten' && !preg_match('/^\d{5,32}$/', $kunci))) return FALSE;
-            $md5 = md5($kunci);
-            $q = $db->prepare("SELECT k.nama FROM kreator_manual m LEFT JOIN kreator k ON k.id = m.kreator_id WHERE m.level = ? AND m.kunci_md5 = ? FOR UPDATE"); $q->execute([$lv, $md5]);
-            $lama = $q->fetchColumn();
-            $db->prepare("INSERT INTO kreator_manual (level, kunci, kunci_md5, label, kreator_id, oleh, waktu) VALUES (?,?,?,?,?,?,?)
-                          ON DUPLICATE KEY UPDATE label = VALUES(label), kreator_id = VALUES(kreator_id), oleh = VALUES(oleh), waktu = VALUES(waktu)")
-               ->execute([$lv, $kunci, $md5, $label, $kid, $user, $kini]);
-            $db->prepare("INSERT INTO kreator_log (jenis, level, kunci, label, lama, baru, oleh, waktu) VALUES ('manual',?,?,?,?,?,?,?)")
-               ->execute([$lv, $kunci, $label, $lama ?: '(otomatis)', $baru ?: '(otomatis)', $user, $kini]);
-            return TRUE;
-        };
+        // [kode-nama 23 Nov] satu baris set manual = kr_set_manual() (kreator_lib.php, dipakai juga creator.skinlyfe.id)
+        $simpan = function (string $lv, string $kunci, string $label, ?int $kid, ?string $baru) use ($db, $user) { return kr_set_manual($db, $lv, $kunci, $label, $kid, $baru, $user); };
         if ($aksi === 'set' || $aksi === 'set_banyak') {
             $kid = ($in['kreator_id'] ?? '') === '' || $in['kreator_id'] === null ? null : (int)$in['kreator_id'];
             $baru = null;
@@ -64,6 +51,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || ($UJI && getenv('KREATOR_PO
             if ($nama === '') $jawab(['ok' => false, 'pesan' => 'Nama kreator wajib diisi']);
             $id = (int)($in['id'] ?? 0);
             $db->beginTransaction();
+            if ($id) { $q = $db->prepare("SELECT kode FROM kreator WHERE id = ?"); $q->execute([$id]); if (strpos((string)$q->fetchColumn(), '#') === 0) $jawab(['ok' => false, 'pesan' => 'Kreator kode nama diatur di creator.skinlyfe.id (Video Iklan → Kode → kreator)']); }
             $q = $db->prepare("SELECT id, CONCAT(kode, ' = ', nama, IF(aktif = 1, '', ' (nonaktif)')) l FROM kreator WHERE " . ($id ? 'id = ?' : 'kode = ?') . " FOR UPDATE");
             $q->execute([$id ?: $kode]); $ada = $q->fetch();
             if ($id && !$ada) { $db->rollBack(); $jawab(['ok' => false, 'pesan' => 'Kreator tidak ditemukan']); }
@@ -132,14 +120,14 @@ foreach ($rekap as $r) { $total['jml'] += $r['jml']; foreach (KR_KATEGORI as $k)
 $tanpaKode = kr_tanpa_kode($db);
 $riwayat = $db->query("SELECT * FROM kreator_log ORDER BY id DESC LIMIT 30")->fetchAll();
 $WARNA = ['TESTING' => '#64748b', 'OPPORTUNITY' => '#0891b2', 'HIGH POTENTIAL' => '#7c3aed', 'NOT PERFORMING' => '#dc2626', 'PERFORMING' => '#d97706', 'WINNING' => '#16a34a', 'TOP WINNING' => '#15803d'];
-$SUMBER = ['manual-iklan' => 'manual (iklan ini)', 'manual-konten' => 'manual (konten)', 'manual-campaign' => 'manual (campaign)', 'kode' => 'kode di nama iklan', 'tidak-dikenal' => 'kode belum terdaftar', 'belum' => 'tanpa kode'];
+$SUMBER = ['manual-iklan' => 'manual (iklan ini)', 'manual-konten' => 'manual (konten)', 'manual-campaign' => 'manual (campaign)', 'kode' => 'kode di nama iklan', 'kode-nama' => 'nama kreator di nama iklan (kode creator.skinlyfe.id)', 'ambigu' => 'ambigu: cocok > 1 kreator', 'tidak-dikenal' => 'kode belum terdaftar', 'belum' => 'tanpa kode'];
 $roasTxt = function (float $sp, float $om) { return $sp > 0 ? number_format($om / $sp, 2, ',', '.') : '–'; };
 $q = function (array $x) use ($pr, $dari, $sampai, $merek, $fk, $per) { return '?' . http_build_query(array_merge(['p' => $pr, 'dari' => $dari, 'sampai' => $sampai, 'merek' => $merek, 'kreator' => $fk, 'per' => $per], $x)); };
 $aktifK = array_values(array_filter($daftar, function ($k) { return (int)$k['aktif'] === 1; }));
 $hal = ($G['hal'] ?? '') === 'belum' ? 'belum' : 'rekap';
 $tk = !empty($G['tk']);   // Belum ada kreator: ikut tampilkan kode tidak dikenal
-$belum = array_values(array_filter($semuaBaris, function ($a) use ($tk) { return $a['kreator']['sumber'] === 'belum' || ($tk && $a['kreator']['sumber'] === 'tidak-dikenal'); }));
-$nBelum = count(array_filter($semuaBaris, function ($a) { return $a['kreator']['sumber'] === 'belum'; }));
+$belum = array_values(array_filter($semuaBaris, function ($a) use ($tk) { return in_array($a['kreator']['sumber'], ['belum', 'ambigu'], true) || ($tk && $a['kreator']['sumber'] === 'tidak-dikenal'); }));
+$nBelum = count(array_filter($semuaBaris, function ($a) { return in_array($a['kreator']['sumber'], ['belum', 'ambigu'], true); }));
 $winPlus = $total['kat']['WINNING'] + $total['kat']['TOP WINNING'];
 $val = kr_validasi($db, $dari, $sampai, $merek);
 $jamTarik = kr_jam_tarik($db);
@@ -342,13 +330,21 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
   <h2>Kode kreator</h2>
   <p class="ket" style="margin:-4px 0 10px">Kode = huruf yang menempel di belakang nomor konten di akhir nama iklan (mis. <b>04R</b> → R). Kode nonaktif tidak dibaca.</p>
   <div class="tabel"><table><thead><tr><th>Kode</th><th>Nama kreator</th><th>Aktif</th><th>Diubah</th><th></th></tr></thead><tbody>
-  <?php foreach ($daftar as $k): ?>
+  <?php foreach ($daftar as $k): if (strpos((string)$k['kode'], '#') === 0) continue; ?>
     <tr><td><input value="<?= e($k['kode']) ?>" maxlength="2" style="width:60px" data-f="kode"></td><td><input value="<?= e($k['nama']) ?>" maxlength="60" data-f="nama"></td>
       <td><input type="checkbox" <?= (int)$k['aktif'] === 1 ? 'checked' : '' ?> data-f="aktif" style="height:auto"></td>
       <td class="sumber"><?= e((string)($k['diubah_oleh'] ?? '')) ?> <?= $k['diubah_at'] ?? null ? e(date('d/m H:i', strtotime((string)$k['diubah_at']))) : '' ?></td>
       <td><button class="abu simpan-kode" data-id="<?= (int)$k['id'] ?>">Simpan</button></td></tr>
   <?php endforeach; ?>
     <tr><td><input placeholder="mis. TP" maxlength="2" style="width:60px" data-f="kode"></td><td><input placeholder="Nama kreator" maxlength="60" data-f="nama"></td><td><input type="checkbox" checked data-f="aktif" style="height:auto"></td><td></td><td><button class="simpan-kode" data-id="0">Tambah</button></td></tr>
+  </tbody></table></div>
+  <h2 style="margin-top:16px">Kode nama kreator <span class="sumber">(satu sumber dengan creator.skinlyfe.id)</span></h2>
+  <p class="ket" style="margin:-4px 0 10px">Nama kreator di nama iklan / ad set / campaign, kata utuh + nomor konten (mis. <b>aura 02TP</b>, <b>Junita Stitch 01</b>). Diubah di
+    <a href="https://creator.skinlyfe.id/?p=iklan#kode" target="_blank" rel="noopener">creator.skinlyfe.id → Video Iklan → Kode → kreator</a>. Cocok &gt; 1 kreator (mis. nama + kode huruf orang lain) = Belum ada kode (ambigu), atur manual.</p>
+  <?php if (kr_kode_nama_galat()): ?><p class="ket" style="color:#dc2626"><?= e(kr_kode_nama_galat()) ?></p><?php endif; ?>
+  <div class="tabel"><table><thead><tr><th>Kode nama</th><th>Kreator</th><th>Kode di Set kreator</th></tr></thead><tbody>
+  <?php foreach (kr_kode_nama($db) as $k): ?><tr><td><b><?= e($k['kode']) ?></b></td><td><?= e($k['nama']) ?></td><td class="sumber"><?= e(kr_kode_anggota($k)) ?></td></tr><?php endforeach; ?>
+  <?php if (!kr_kode_nama($db)): ?><tr><td colspan="3" class="ket">Belum ada / tidak terbaca.</td></tr><?php endif; ?>
   </tbody></table></div>
 </div>
 
@@ -380,7 +376,7 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
     <?php foreach ($belum as $a): $aktif = $a['status'] === 'ACTIVE'; $kk = $per === 'konten' ? $a['konten'] : $a['ad_id']; ?>
       <tr data-cari="<?= e(mb_strtolower($a['ad_name'] . ' ' . $a['campaign_name'] . ' ' . $a['akun'] . ' ' . implode(' ', array_column($a['iklan'] ?? [], 'ad_name')))) ?>" data-akun="|<?= e(implode('|', $akunDari($a))) ?>|" data-aktif="<?= $aktif ? 1 : 0 ?>" data-sp="<?= round($a['spend']) ?>" data-mulai="<?= e((string)$a['mulai']) ?>">
         <td><input type="checkbox" class="pilih" style="height:auto" data-level="<?= $per === 'konten' ? 'konten' : 'ad' ?>" data-kunci="<?= e($kk) ?>" data-label="<?= e($a['ad_name']) ?>"></td>
-        <td class="nama-iklan" title="<?= e($a['ad_name']) ?>"><?= e($a['ad_name']) ?><?= $per === 'konten' ? ' <span class="sumber">· ' . count($a['iklan']) . ' iklan</span>' : '' ?><?= $a['kreator']['sumber'] === 'tidak-dikenal' ? ' <span class="sumber">· ' . e($a['kreator']['nama']) . '</span>' : '' ?></td>
+        <td class="nama-iklan" title="<?= e($a['ad_name']) ?>"><?= e($a['ad_name']) ?><?= $per === 'konten' ? ' <span class="sumber">· ' . count($a['iklan']) . ' iklan</span>' : '' ?><?= $a['kreator']['sumber'] === 'tidak-dikenal' ? ' <span class="sumber">· ' . e($a['kreator']['nama']) . '</span>' : '' ?><?= $a['kreator']['sumber'] === 'ambigu' ? ' <span class="sumber" style="color:#dc2626">· ' . e($a['kreator']['alasan'] ?? 'ambigu') . '</span>' : '' ?></td>
         <td class="nama-iklan" title="<?= e($a['campaign_name']) ?>"><?= e($a['campaign_name']) ?></td><td title="<?= e(implode(', ', $akunDari($a))) ?>"><?= e($a['akun']) ?></td><td><?= e(ucfirst((string)$a['merek'])) ?></td>
         <td><?= $a['mulai'] ? e(date('d/m/Y', strtotime($a['mulai']))) : '-' ?></td><td><?= $aktif ? '<span class="ok">Aktif</span>' : e(kr_status_teks($a['status'])) ?></td>
         <td class="n"><?= rp($a['spend']) ?></td><td class="n"><?= rp($a['omset']) ?></td><td class="n"><?= (is_infinite($a['roas']) ? '∞' : number_format($a['roas'], 2, ',', '.')) ?></td><td class="n"><?= number_format($a['purch'], 0, ',', '.') ?></td>
