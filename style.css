@@ -646,3 +646,9 @@ tr.lanjut td{color:#64748b;font-size:12.5px}
 /* [mode-ketat 20 Nov, Mufti] periode belum valid (melewati tanggal yang sudah dicocokkan ke Meta): angka abu-abu, bukan angka final */
 body.angka-belum .acc b, body.angka-belum .acc .acc-m, body.angka-belum #qSummary b, body.angka-belum tfoot td { color: #94a3b8 !important; }
 body.angka-belum #periodRange { color: #64748b; }
+
+/* [kartu-akun 25 Nov 2026, Mufti] keterangan kartu akun: tidak dicentang / sedang dibuka / angka sementara + jam data; badge ▲ ■ bisa diklik */
+.acc.luar{opacity:.55}.acc.luar:hover{opacity:.85}
+.acc-note{margin-top:8px;padding:5px 8px;border-radius:6px;background:#f1f5f9;color:#475569;font-size:11px;line-height:1.45}
+.acc-note b{display:inline;font-size:11px;color:#334155}
+.acc .vb[data-vlist]{cursor:pointer}.acc .vb[data-vlist]:hover{filter:brightness(.92);text-decoration:underline}

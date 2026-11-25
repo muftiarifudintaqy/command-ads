@@ -890,12 +890,21 @@ function renderHeader() {
   $("#railBadge").textContent = kills; $("#railBadge").hidden = !kills;
 }
 
-function accCard(sum, sub, m, extra, sel, attr, live, err, warn) {
+// [kartu-akun 25 Nov 2026, Mufti] keterangan kartu: tidak dicentang (tidak ikut Total) / sedang dibuka / angka sementara (belum dicocokkan ke Meta) + jam data terakhir
+function accNote(a) {
+  if (a.err) return "";
+  const luar = S.multi.size > 0 && !S.multi.has(a.id);
+  const jam = a.localAt ? (tglWIB(a.localAt) === tglWIB(new Date()) ? hhmm(a.localAt) : a.localAt.toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: WIB }) + " " + hhmm(a.localAt)) : (S.lastSync ? hhmm(S.lastSync) : "");
+  const sementara = !VALID_SD || S.to > VALID_SD;
+  return [luar ? `<b>☐ Tidak dicentang</b> — tidak ikut Total` : "", S.acc === a.id && !luar ? `<b>Sedang dibuka</b> (bingkai biru)` : "",
+    sementara ? `⏳ Angka sementara${jam ? ` · data terakhir ${jam}` : ""} — belum dicocokkan ke Meta` : (jam ? `✅ Valid · data terakhir ${jam}` : "")].filter(Boolean).join("<br>");
+}
+function accCard(sum, sub, m, extra, sel, attr, live, err, warn, catatan, luar) {
   const id = sum ? "" : (attr.match(/data-acc="([^"]*)"/) || [])[1];
   const picked = id && S.multi.has(id);
-  const pick = sum || err ? "" : `<span class="acc-pick ${picked ? "on" : ""}" role="checkbox" aria-checked="${picked}" tabindex="0" data-pick="${id}" title="Centang untuk menggabungkan beberapa akun">${picked ? "✓" : ""}</span>`;
+  const pick = sum || err ? "" : `<span class="acc-pick ${picked ? "on" : ""}" role="checkbox" aria-checked="${picked}" tabindex="0" data-pick="${id}" title="${picked ? "Dicentang: akun ini ikut digabung ke kartu Total. Klik untuk melepas." : "Kosong = tidak dicentang. Centang untuk menggabungkan beberapa akun ke kartu Total (klik nama kartu = buka 1 akun saja)."}">${picked ? "✓" : ""}</span>`;
   const badge = warn?.jenis === "akses" ? `<span class="acc-warn" title="${esc(warn.pesan || "")}">⚠ akses perlu dicek</span>` : "";
-  return `<button class="acc ${sel || picked ? "sel" : ""} ${err || badge ? "warnc" : ""}" ${attr}>
+  return `<button class="acc ${sel || picked ? "sel" : ""} ${err || badge ? "warnc" : ""} ${luar ? "luar" : ""}" ${attr}${luar ? ` title="Tidak dicentang — angka akun ini tidak ikut kartu Total"` : sel && !sum ? ` title="Sedang dibuka (bingkai biru): tabel di bawah hanya akun ini"` : ""}>
     <div class="acc-h">${pick}${sum ? `<span class="plogo all">Σ</span>` : LOGO}<div><b>${esc(sub[0])}</b><small>${esc(sub[1])}</small></div>${live != null ? `<i class="ddot ${live ? "on" : "off"}" title="${live} iklan aktif"></i>` : ""}</div>
     ${badge}${err ? `<p class="acc-wp">${esc(err)}${warn?.pesan ? `<br><small>${esc(warn.pesan)}</small>` : ""}</p>` : `<div class="acc-m">
       <div><small>Amount spent</small><b>${rp(m.spend)}</b></div>
@@ -905,6 +914,7 @@ function accCard(sum, sub, m, extra, sel, attr, live, err, warn) {
       <div><small>Cost per purchase</small><b>${rp(m.cpa)}</b></div>
       <div><small>Adds to cart</small><b>${num(m.atc)}</b></div>
     </div>`}
+    ${catatan ? `<div class="acc-note">${catatan}</div>` : ""}
     <div class="acc-f">${extra}${err ? "" : `<span class="acc-dl" role="button" tabindex="0" title="Download Excel ${esc(sub[0])}" data-export="${sum ? "all" : attr.match(/data-acc="([^"]*)"/)[1]}" data-mode="xlsx"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Excel</span>`}</div>
   </button>`;
 }
@@ -941,8 +951,12 @@ function renderAccounts() {
     html += `<div class="acc-group"><div class="acc-group-label">${esc(list[0].brand !== pf ? list[0].brand + " · " + pf : pf)} · ${list.length}</div><div class="acc-row">` + list.map(a => {
       const ads = a.ads.filter(qOk), live = ads.filter(isOn).length;
       const s = ads.filter(x => AI.get(x.id)?.v === "scale").length, k = ads.filter(x => isOn(x) && AI.get(x.id)?.v === "kill").length;
-      const extra = qInfo(ads) + (s ? `<span class="vb v-scale">▲ ${s}</span>` : "") + (k ? `<span class="vb v-kill">■ ${k} matikan</span>` : "") + (!S.q && !s && !k ? `<span class="muted">${live} iklan aktif</span>` : "");
-      return accCard(false, [a.name, `ID: ${a.id}`], a.err ? null : accMetrics(a), a.err ? "" : extra, S.acc === a.id, `data-acc="${a.id}"`, a.err ? null : live, a.err, a.warn);
+      // [kartu-akun 25 Nov 2026, Mufti] ▲/■ = rekomendasi Montera AI per iklan; tooltip + klik = buka daftar iklannya (akun ini + filter Rekomendasi)
+      const extra = qInfo(ads) + (s ? `<span class="vb v-scale" role="button" tabindex="0" data-vlist="scale" data-vacc="${a.id}" title="▲ ${s} = ${s} iklan yang direkomendasikan ${AI_NAME} untuk DINAIKKAN budget (scale): ROAS & purchase kuat. Klik untuk lihat daftar iklannya.">▲ ${s}</span>` : "")
+        + (k ? `<span class="vb v-kill" role="button" tabindex="0" data-vlist="kill" data-vacc="${a.id}" title="■ ${k} matikan = ${k} iklan yang MASIH AKTIF tapi direkomendasikan ${AI_NAME} untuk dimatikan (spend tanpa hasil / rugi). Klik untuk lihat daftar iklannya.">■ ${k} matikan</span>` : "")
+        + (!S.q && !s && !k ? `<span class="muted">${live} iklan aktif</span>` : "");
+      const luar = S.multi.size > 0 && !S.multi.has(a.id);
+      return accCard(false, [a.name, `ID: ${a.id}`], a.err ? null : accMetrics(a), a.err ? "" : extra, S.acc === a.id, `data-acc="${a.id}"`, a.err ? null : live, a.err, a.warn, accNote(a), luar);
     }).join("") + `</div></div>`;
   });
   $("#accStrip").innerHTML = accs.length ? html : `<p class="muted pad">${S.busy && !S.lastSync ? "Mengambil data akun…" : `Tidak ada akun yang cocok${S.q ? ` dengan "${esc(S.q)}"` : ""}.`}</p>`;
@@ -1179,7 +1193,15 @@ function syncPicks() {
   document.querySelectorAll("#accStrip [data-pick]").forEach(p => {
     const id = p.dataset.pick, on = S.multi.has(id);
     p.classList.toggle("on", on); p.setAttribute("aria-checked", on); p.textContent = on ? "✓" : "";
-    p.closest(".acc")?.classList.toggle("sel", on || S.acc === id);
+    const kartu = p.closest(".acc"); if (!kartu) return;
+    kartu.classList.toggle("sel", on || S.acc === id);
+    const luar = S.multi.size > 0 && !on; kartu.classList.toggle("luar", luar);   // [kartu-akun 25 Nov] keterangan ikut berubah saat centang
+    kartu.title = luar ? "Tidak dicentang — angka akun ini tidak ikut kartu Total" : (S.acc === id ? "Sedang dibuka (bingkai biru): tabel di bawah hanya akun ini" : "");
+    p.title = on ? "Dicentang: akun ini ikut digabung ke kartu Total. Klik untuk melepas." : "Kosong = tidak dicentang. Centang untuk menggabungkan beberapa akun ke kartu Total (klik nama kartu = buka 1 akun saja).";
+    const a = ACCOUNTS.find(x => x.id === id), n = accNote(a || {});
+    let el = kartu.querySelector(".acc-note");
+    if (n && !el) { el = document.createElement("div"); el.className = "acc-note"; kartu.querySelector(".acc-f")?.before(el); }
+    if (el) { if (n) el.innerHTML = n; else el.remove(); }
   });
   const g = $("#accStrip .acc-group"); if (g && g.querySelector('[data-acc=""]')) g.outerHTML = accTotalGroup(accsInFilter());
 }
@@ -1364,6 +1386,11 @@ document.addEventListener("click", ev => {
   const pk = t.closest("[data-pick]"); if (pk) { ev.preventDefault(); ev.stopPropagation(); const id = pk.dataset.pick; S.multi.has(id) ? S.multi.delete(id) : S.multi.add(id); pickChanged(); return; }
   if (t.closest("[data-pickclear]")) { ev.preventDefault(); ev.stopPropagation(); S.multi.clear(); pickChanged(); return; }
   if (t.closest("[data-pickall]")) { ev.preventDefault(); ev.stopPropagation(); accsInFilter().filter(a => !a.err).forEach(a => S.multi.add(a.id)); pickChanged(); return; }
+  const vl = t.closest("[data-vlist]"); if (vl) {   // [kartu-akun 25 Nov] ▲ / ■ di kartu akun → daftar iklan akun itu dengan rekomendasi tsb
+    ev.preventDefault(); ev.stopPropagation(); S.acc = vl.dataset.vacc; S.multi.clear(); S.sel.clear(); S.view = "all"; S.level = "ad";
+    S.f = F0(); S.f.verdict = vl.dataset.vlist; if (vl.dataset.vlist === "kill") S.f.deliv = "Active"; render();
+    const tb = document.querySelector(".table-wrap"); if (tb) tb.scrollIntoView({ behavior: "smooth", block: "start" }); return;
+  }
   const acc = t.closest("[data-acc]"); if (acc) { S.acc = acc.dataset.acc || null; if (!acc.dataset.acc) S.multi.clear(); else S.multi.clear(); S.sel.clear(); render(); return; }
   const fn = t.closest("[data-funnel]"); if (fn) { S.f.funnel = S.f.funnel === fn.dataset.funnel ? "all" : fn.dataset.funnel; render(); return; }
   const br = t.closest("[data-brand]"); if (br) { S.brand = br.dataset.brand; S.pf = "all"; S.acc = null; render(); return; }
