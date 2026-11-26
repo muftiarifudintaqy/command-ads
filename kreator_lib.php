@@ -14,6 +14,18 @@ if (basename((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === basename(__FILE__)
 
 const KR_KATEGORI = ['TESTING', 'OPPORTUNITY', 'HIGH POTENTIAL', 'NOT PERFORMING', 'PERFORMING', 'WINNING', 'TOP WINNING'];
 const KR_BELUM = 'Belum ada kode';
+/** [26 Nov 2026] arti + rumus + TINDAKAN tiap label SOP (legenda & tooltip ads.prepareofficial.com dan creator Video Iklan — satu sumber) */
+const KR_KATEGORI_INFO = [
+    'TESTING'        => ['Masih uji, data belum cukup', 'Spent < Rp1 jt dan ROAS < 3', 'Lanjutkan tes / tambah budget kecil, evaluasi lagi setelah spent ≥ Rp1 jt'],
+    'OPPORTUNITY'    => ['Menjanjikan', 'Spent < Rp1 jt dan ROAS 3 sampai < 8', 'Naikkan budget bertahap'],
+    'HIGH POTENTIAL' => ['Sangat bagus', 'Spent < Rp1 jt dan ROAS ≥ 8', 'Scale segera, buat variasi konten'],
+    'NOT PERFORMING' => ['Rugi', 'Spent ≥ Rp1 jt dan ROAS < 2', 'Matikan iklan / ganti hook atau konten'],
+    'PERFORMING'     => ['Impas sampai untung tipis', 'Spent ≥ Rp1 jt dan ROAS 2 sampai < 3', 'Optimasi: hook, audiens'],
+    'WINNING'        => ['Pemenang', 'Spent Rp1–5 jt dan ROAS ≥ 3', 'Scale + jadikan acuan konten'],
+    'TOP WINNING'    => ['Terbaik', 'Spent > Rp5 jt dan ROAS ≥ 3', 'Pertahankan, duplikasi ke akun lain'],
+];
+function kr_kategori_tip(string $k): string { $i = KR_KATEGORI_INFO[$k] ?? null; return $i ? "$k — {$i[0]}. Rumus: {$i[1]}. Tindakan: {$i[2]}." : $k; }
+
 const KR_POLA = '/^([A-Za-z#@][A-Za-z0-9_.#@]*(?: [A-Za-z#@][A-Za-z0-9_.#@]*)*) (\d{1,3})([A-Za-z]{1,2})(?: B\d+)?(?:-\d+)?(?: - (?:Copy|Salin)(?: \d+)?)*\s*$/';
 
 /** DB: produksi (lib.php ma_db). Uji CLI / server uji lokal (php -S): KREATOR_UJI=1 → montera_ads_uji lewat socket root. */
