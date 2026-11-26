@@ -211,6 +211,16 @@ function metrics_akun(array $r, array $aturan): array {
     }
     return $m;
 }
+/** [26 Nov] cocokkan total level iklan vs level akun per tanggal (aturan = kr_validasi: spend & omset dibulatkan rupiah, purchase persis) */
+function banding_level(array $adRows, array $accRows, string $since, string $until): array {
+    $o = [];
+    foreach (days_between($since, $until) as $d) $o[$d] = ['sp_ad' => 0.0, 'sp_akun' => 0.0, 'om_ad' => 0.0, 'om_akun' => 0.0, 'pu_ad' => 0, 'pu_akun' => 0];
+    foreach ($adRows as $r) { if (!isset($o[$r['tanggal']])) continue; $o[$r['tanggal']]['sp_ad'] += $r['spend']; $o[$r['tanggal']]['om_ad'] += $r['value']; $o[$r['tanggal']]['pu_ad'] += $r['purch']; }
+    foreach ($accRows as $r) { if (!isset($o[$r['tanggal']])) continue; $o[$r['tanggal']]['sp_akun'] += $r['spend']; $o[$r['tanggal']]['om_akun'] += $r['value']; $o[$r['tanggal']]['pu_akun'] += $r['purch']; }
+    foreach ($o as &$c) $c['sama'] = round($c['sp_ad']) == round($c['sp_akun']) && round($c['om_ad']) == round($c['om_akun']) && $c['pu_ad'] === $c['pu_akun'];
+    unset($c);
+    return $o;
+}
 function insert_rows(PDO $db, string $table, array $cols, array $rows): void {
     foreach (array_chunk($rows, 400) as $chunk) {
         $ph = '(' . implode(',', array_fill(0, count($cols), '?')) . ')';
@@ -326,14 +336,36 @@ function sync_account(array $C, array $acc, string $since, string $until, string
         }
 
         // tanpa filter spend, Meta juga mengirim baris harian yang SEMUA metriknya 0 (iklan sudah berhenti) → dilewati
+        $q = $db->prepare("SELECT metode, cpas_only FROM akun WHERE act_id = ? LIMIT 1"); $q->execute(['act_' . $id]); $aturan = $q->fetch() ?: [];   // [aturan-sheet 30 Okt]
         $kosong = fn(array $m) => !array_filter($m, fn($v) => (float) $v != 0);
-        $adRows = []; foreach ($adI as $r) { if ($kosong(metrics($r))) continue; $adRows[] = ['act_id' => $id, 'tanggal' => $r['date_start'], 'ad_id' => $r['ad_id'],
+        $bangunAd = function (array $adI) use ($id, $kosong) { $o = []; foreach ($adI as $r) { if ($kosong(metrics($r))) continue; $o[] = ['act_id' => $id, 'tanggal' => $r['date_start'], 'ad_id' => $r['ad_id'],
             'ad_name' => mb_substr((string) ($r['ad_name'] ?? ''), 0, 500), 'adset_id' => (string) ($r['adset_id'] ?? ''), 'adset_name' => mb_substr((string) ($r['adset_name'] ?? ''), 0, 500),
             'campaign_id' => (string) ($r['campaign_id'] ?? ''), 'campaign_name' => mb_substr((string) ($r['campaign_name'] ?? ''), 0, 500)]
-            + metrics($r) + ['freq' => (float) ($r['frequency'] ?? 0)]; }
+            + metrics($r) + ['freq' => (float) ($r['frequency'] ?? 0)]; } return $o; };
+        $bangunAkun = function (array $accI) use ($id, $aturan) { $o = []; foreach ($accI as $r) $o[] = ['act_id' => $id, 'tanggal' => $r['date_start']] + metrics_akun($r, $aturan); return $o; };
+        $adRows = $bangunAd($adI); $accRows = $bangunAkun($accI);
         $campRows = []; foreach ($campI as $r) { if ($kosong(metrics($r))) continue; $campRows[] = ['act_id' => $id, 'tanggal' => $r['date_start'], 'campaign_id' => $r['campaign_id']] + metrics($r); }
-        $q = $db->prepare("SELECT metode, cpas_only FROM akun WHERE act_id = ? LIMIT 1"); $q->execute(['act_' . $id]); $aturan = $q->fetch() ?: [];   // [aturan-sheet 30 Okt]
-        $accRows = []; foreach ($accI as $r) $accRows[] = ['act_id' => $id, 'tanggal' => $r['date_start']] + metrics_akun($r, $aturan);
+
+        // [26 Nov 2026, Mufti — validasi real-time] level iklan vs level akun dari PUTARAN YANG SAMA (time_range sama, berurutan) dibandingkan per tanggal.
+        // Beda → kedua level ditarik ulang (jeda 30 dtk): tanggal ≥ 2 hari lalu maks 3x; kemarin maks 1x; hari ini tidak (cron berikutnya 10 menit lagi = tarik ulang);
+        // spend sama & hanya purchase/omset beda (atribusi CPAS lintas akun) maks 1x.
+        // Hasil per akun × tanggal → ins_snapshot (id snapshot = ins_sync_log.id), ditulis di transaksi yang sama dengan datanya.
+        $kemarin = date('Y-m-d', strtotime('-1 day')); $hariIni = date('Y-m-d');
+        $coba = 1;
+        for (;;) {
+            $cocok = banding_level($adRows, $accRows, $since, $until);
+            $bedaTgl = array_keys(array_filter($cocok, fn($c) => !$c['sama']));
+            if (!$bedaTgl) break;
+            $maks = 1;
+            // spend sama tapi purchase/omset beda = pola atribusi CPAS lintas akun (tidak hilang ditarik ulang) → cukup 1x tarik ulang
+            foreach ($bedaTgl as $t) $maks = max($maks, min($t >= $hariIni ? 1 : ($t >= $kemarin ? 2 : 4), round($cocok[$t]['sp_ad']) == round($cocok[$t]['sp_akun']) ? 2 : 4));
+            if ($coba >= $maks) break;
+            say(sprintf('  %s: level iklan ≠ akun (%s), tarik ulang %d/%d dalam 30 dtk', $acc['name'], implode(', ', array_map(fn($t) => $t . ' sp ' . round($cocok[$t]['sp_ad'] - $cocok[$t]['sp_akun']) . ' pu ' . ($cocok[$t]['pu_ad'] - $cocok[$t]['pu_akun']), $bedaTgl)), $coba, $maks - 1));
+            sleep(30);
+            $adI = $dua('ad', 'ad_id'); $accI = $dua('account', '');
+            $adRows = $bangunAd($adI); $accRows = $bangunAkun($accI);
+            $coba++;
+        }
 
         $db->beginTransaction();
         $tulis = [];   // [upsert 23 Nov] hanya baris yang berubah yang ditulis (dulu DELETE + INSERT semua)
@@ -341,6 +373,10 @@ function sync_account(array $C, array $acc, string $since, string $until, string
             $tulis[$tb] = tulis_beda($db, $tb, $kunci, $rows, $id, $since, $until);
         $cov = $db->prepare('INSERT INTO ins_cover (act_id, tanggal, ditarik_at) VALUES (?,?,NOW()) ON DUPLICATE KEY UPDATE ditarik_at=NOW()');
         foreach (days_between($since, $until) as $d) $cov->execute([$id, $d]);
+        $snap = $db->prepare('INSERT INTO ins_snapshot (act_id, tanggal, sync_id, ditarik_at, sp_ad, sp_akun, om_ad, om_akun, pu_ad, pu_akun, sama, coba) VALUES (?,?,?,NOW(),?,?,?,?,?,?,?,?)
+                              ON DUPLICATE KEY UPDATE sync_id=VALUES(sync_id), ditarik_at=NOW(), sp_ad=VALUES(sp_ad), sp_akun=VALUES(sp_akun), om_ad=VALUES(om_ad), om_akun=VALUES(om_akun),
+                              pu_ad=VALUES(pu_ad), pu_akun=VALUES(pu_akun), sama=VALUES(sama), coba=VALUES(coba)');
+        foreach ($cocok as $t => $c) $snap->execute([$id, $t, $logId, round($c['sp_ad'], 2), round($c['sp_akun'], 2), round($c['om_ad'], 2), round($c['om_akun'], 2), $c['pu_ad'], $c['pu_akun'], $c['sama'] ? 1 : 0, $coba]);
         $db->commit();
 
         $db->prepare("UPDATE ins_sync_log SET selesai=NOW(), status='ok', baris_ad=?, baris_campaign=?, baris_account=?, token_key=?, cara=? WHERE id=?")
@@ -423,4 +459,9 @@ try {
     $nc = pl_simpan_cek(kr_db());
     say("cek naming/produk: {$nc['n_campur']} naming 2+ produk · {$nc['n_belum']} iklan produk Belum diketahui · {$nc['n_nomor']} nomor naming beda · " . count($nc['akun']) . ' akun-hari level iklan ≠ akun');
 } catch (Throwable $e) { say('cek naming/produk GAGAL: ' . $e->getMessage()); }
+// [26 Nov 2026, Mufti] validasi Konten per Kreator: akun × tanggal ≥ 2 hari lalu yang tetap beda setelah tarik ulang (❌) → WA Mufti (maks 3/hari, isi sama sekali)
+if ($mode !== 'today' && empty($opt['acc'])) {
+    $p = proc_open([PHP_BINARY, __DIR__ . '/validasi-ulang.php', '--wa-saja'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $io);
+    if (is_resource($p)) { echo stream_get_contents($io[1]), stream_get_contents($io[2]); fclose($io[1]); fclose($io[2]); proc_close($p); }
+}
 exit($gagal ? 2 : 0);

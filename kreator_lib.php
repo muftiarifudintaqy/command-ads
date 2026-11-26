@@ -311,7 +311,7 @@ function kr_validasi(PDO $db, string $dari, string $sampai, string $merek = ''):
     foreach ($rows as $r) {
         $s = $r['src'];
         foreach ([&$akun[$r['act_id']], &$hari[$r['act_id'] . '|' . $r['tanggal']], &$brand[$r['merek']], &$total] as &$t) {
-            if (!$t) $t = ['nama' => $r['nama'], 'merek' => $r['merek'], 'tanggal' => $r['tanggal']] + $kosong;
+            if (!$t) $t = ['nama' => $r['nama'], 'merek' => $r['merek'], 'tanggal' => $r['tanggal'], 'act_id' => $r['act_id']] + $kosong;
             $t["sp_$s"] += (float)$r['sp']; $t["om_$s"] += (float)$r['om']; $t["pu_$s"] += (int)$r['pu'];
         }
         unset($t);
@@ -342,11 +342,56 @@ function kr_validasi(PDO $db, string $dari, string $sampai, string $merek = ''):
     unset($t);
     $total['ok'] = $cek($total);
     $beda = array_values(array_filter($hari, function ($t) use ($cek) { return !$cek($t) && empty($t['pindah']); }));
+    /* [26 Nov 2026, Mufti — validasi real-time] status per baris: ✅ sama · ℹ️ pindah (atribusi CPAS lintas akun, total brand sama) ·
+       ⏳ 'gerak' = tanggal hari ini/kemarin masih direvisi Meta (sudah ditarik ulang, dicek ulang otomatis) · ❌ 'merah' = tanggal ≥ 2 hari lalu tetap beda setelah tarik ulang.
+       Snapshot: iklan & akun selalu dari putaran tarik yang sama (ins_snapshot.sync_id). */
+    $kemarin = date('Y-m-d', strtotime('-1 day'));
+    $snap = [];
+    try {
+        $q = $db->prepare('SELECT CONCAT("act_", act_id) act, tanggal, sync_id, ditarik_at, coba, sama FROM ins_snapshot WHERE tanggal BETWEEN ? AND ?'); $q->execute([$dari, $sampai]);
+        foreach ($q->fetchAll() as $r) $snap[$r['act'] . '|' . $r['tanggal']] = $r;
+    } catch (Throwable $e) { /* tabel belum ada (sebelum pasang) */ }
+    $gerak = []; $merah = [];
+    foreach ($beda as &$b) {
+        $sn = $snap[$b['act_id'] . '|' . $b['tanggal']] ?? null;
+        $b['snapshot'] = $sn ? (int)$sn['sync_id'] : null; $b['snapshot_at'] = $sn['ditarik_at'] ?? null; $b['coba'] = $sn ? (int)$sn['coba'] : null;
+        $b['status'] = $b['tanggal'] >= $kemarin ? 'gerak' : 'merah';
+        if ($b['status'] === 'gerak') $gerak[] = $b; else $merah[] = $b;
+    }
+    unset($b);
+    $statusAkun = [];   // act_id → 'merah' | 'gerak'
+    foreach ($beda as $b) $statusAkun[$b['act_id']] = ($statusAkun[$b['act_id']] ?? '') === 'merah' || $b['status'] === 'merah' ? 'merah' : 'gerak';
+    $statusBrand = [];
+    foreach ($beda as $b) $statusBrand[$b['merek']] = ($statusBrand[$b['merek']] ?? '') === 'merah' || $b['status'] === 'merah' ? 'merah' : 'gerak';
+    foreach ($akun as $act => &$t) $t['status'] = $t['ok'] ? ($t['pindah'] ? 'pindah' : 'ok') : ($statusAkun[$act] ?? 'merah');
+    unset($t);
+    foreach ($brand as $m => &$t) $t['status'] = $t['ok'] ? 'ok' : ($statusBrand[$m] ?? 'merah');
+    unset($t);
+    $total['status'] = $total['ok'] ? 'ok' : ($merah ? 'merah' : 'gerak');
+    $snapAt = $snap ? max(array_column($snap, 'ditarik_at')) : null;
     usort($pindah, function ($a, $b) { return [$a['tanggal'], $a['nama']] <=> [$b['tanggal'], $b['nama']]; });
     usort($beda, function ($a, $b) { return [$a['merek'], $a['nama'], $a['tanggal']] <=> [$b['merek'], $b['nama'], $b['tanggal']]; });
     $akun = array_values($akun); usort($akun, function ($a, $b) { return [$a['ok'], $a['merek'], $a['nama']] <=> [$b['ok'], $b['merek'], $b['nama']]; });
     ksort($brand);
-    return ['brand' => $brand, 'akun' => $akun, 'total' => $total, 'beda' => $beda, 'pindah' => $pindah, 'ok' => $total['ok'] && !$beda && !array_filter($brand, function ($t) { return !$t['ok']; })];
+    $ok = $total['ok'] && !$beda && !array_filter($brand, function ($t) { return !$t['ok']; });
+    return ['brand' => $brand, 'akun' => $akun, 'total' => $total, 'beda' => $beda, 'pindah' => $pindah, 'ok' => $ok,
+            'gerak' => $gerak, 'merah' => $merah, 'status' => $ok ? 'ok' : ($merah ? 'merah' : 'gerak'), 'snapshot_terakhir' => $snapAt];
+}
+
+/** [26 Nov] minta tarik ulang (latar, cron root tools/validasi-ulang.php tiap menit) untuk akun × tanggal yang beda/⏳ kalau snapshot-nya > 15 menit.
+ *  Ditulis ke /var/lib/montera-status/validasi-minta.json (www-data boleh menulis). Hasil: validasi-ulang.json. */
+const KR_MINTA = '/var/lib/montera-status/validasi-minta.json', KR_ULANG = '/var/lib/montera-status/validasi-ulang.json';
+function kr_minta_ulang(array $val, string $oleh = 'halaman'): ?array {
+    if (kr_uji()) return null;
+    $perlu = [];
+    foreach (array_merge($val['merah'] ?? [], $val['gerak'] ?? []) as $b)
+        if (!$b['snapshot_at'] || strtotime((string)$b['snapshot_at']) < time() - 15 * 60) $perlu[] = ['act' => substr((string)$b['act_id'], 4), 'tanggal' => $b['tanggal']];
+    $ada = json_decode((string)@file_get_contents(KR_MINTA), true);
+    if (!$perlu) return $ada ?: null;
+    if ($ada && strtotime((string)$ada['waktu']) > time() - 10 * 60) return $ada;   // permintaan < 10 menit masih antre/jalan
+    $m = ['waktu' => date('c'), 'oleh' => $oleh, 'item' => $perlu];
+    @file_put_contents(KR_MINTA . '.tmp', json_encode($m)); @chmod(KR_MINTA . '.tmp', 0664); @rename(KR_MINTA . '.tmp', KR_MINTA);
+    return $m;
 }
 
 /** jam data terakhir ditarik (sinkron ok terakhir) */

@@ -135,6 +135,8 @@ $nBelum = count(array_filter($semuaBaris, function ($a) { return in_array($a['kr
 $winPlus = $total['kat']['WINNING'] + $total['kat']['TOP WINNING'];
 $val = kr_validasi($db, $dari, $sampai, $merek);
 $jamTarik = kr_jam_tarik($db);
+$minta = kr_minta_ulang($val, (string)($user ?? 'halaman'));   // [26 Nov] beda/⏳ dengan snapshot > 15 menit → tarik ulang di latar
+$ulang = json_decode((string)@file_get_contents(KR_ULANG), true) ?: null;
 // penyebab baris akun × tanggal yang tidak sama
 $pindah = []; foreach ($val['beda'] as $b) $pindah[$b['merek'] . '|' . $b['tanggal']][] = $b['pu_i'] - $b['pu_a'];
 $sebab = function (array $b) use ($pindah, $kemarin) {
@@ -283,24 +285,32 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
   <a href="#daftar" class="win jml-kartu" data-k="" data-c="WINNING|TOP WINNING"><span>Winning + Top Winning</span><b><?= $winPlus ?></b></a>
 </div>
 
-<?php /* validasi: total semua iklan (dasar klasifikasi) = total level akun Meta (Ads Manager) */ $v = $val; $ik = function ($t) { return !empty($t['pindah']) ? '<span title="purchase/omset dicatat Meta di akun lain (atribusi CPAS lintas akun) — total brand sama">ℹ️</span>' : ($t['ok'] ? '<span class="ok">✅</span>' : '<span class="no">❌</span>'); };
-  $sel = function (float $a, float $b, bool $rp = true) { $d = $a - $b; return round($d) == 0 ? '' : ' <span class="no">(' . ($d > 0 ? '+' : '−') . ($rp ? rp(abs($d)) : number_format(abs($d), 0, ',', '.')) . ')</span>'; }; ?>
+<?php /* validasi: total semua iklan (dasar klasifikasi) = total level akun Meta (Ads Manager) */ $v = $val; $GERAK = 'data Meta masih bergerak, dicek ulang otomatis';
+  $ik = function ($t) use ($GERAK) { $st = $t['status'] ?? ($t['ok'] ? 'ok' : 'merah');
+      if (!empty($t['pindah']) || $st === 'pindah') return '<span title="purchase/omset dicatat Meta di akun lain (atribusi CPAS lintas akun) — total brand sama">✅<small class="ket"> ℹ️</small></span>';
+      return $st === 'ok' ? '<span class="ok">✅</span>' : ($st === 'gerak' ? '<span class="gerak" title="' . $GERAK . '">⏳</span>' : '<span class="no" title="selisih nyata setelah tarik ulang otomatis">❌</span>'); };
+  $sel = function (float $a, float $b, bool $rp = true, string $st = 'merah') { $d = $a - $b; return round($d) == 0 ? '' : ' <span class="' . ($st === 'gerak' ? 'gerak' : 'no') . '">(' . ($d > 0 ? '+' : '−') . ($rp ? rp(abs($d)) : number_format(abs($d), 0, ',', '.')) . ')</span>'; };
+  $vIkon = ['ok' => '✅', 'gerak' => '⏳', 'merah' => '❌'][$v['status']] ?? '❌'; ?>
+<style>.gerak{color:#6b7280}.pil.st-gerak{background:#f3f4f6;border-color:#d1d5db;color:#4b5563}tr.st-gerak td{color:#6b7280;background:#f9fafb}.val-status{font-size:12.5px;margin:6px 0 0;color:#6b7280}</style>
 <div class="kartu" id="validasi">
-  <h2><?= $v['ok'] ? '✅' : '❌' ?> Validasi: total semua kreator = total Ads Manager (level akun) <span class="ket" style="font-weight:400">· data ditarik <?= $jamTarik ? e(date('d/m H:i', strtotime($jamTarik))) : '-' ?></span></h2>
+  <h2><?= $vIkon ?> Validasi: total semua kreator = total Ads Manager (level akun) <span class="ket" style="font-weight:400">· data ditarik <?= $jamTarik ? e(date('d/m H:i', strtotime($jamTarik))) : '-' ?></span></h2>
+  <p class="val-status"><?php if ($v['status'] === 'gerak'): ?>⏳ <?= count($v['gerak']) ?> akun × tanggal (hari ini/kemarin): <?= e($GERAK) ?>.<?php elseif ($v['status'] === 'merah'): ?><span class="no">❌ <?= count($v['merah']) ?> akun × tanggal tetap beda setelah tarik ulang otomatis — dilaporkan otomatis ke Mufti (WA).</span><?php else: ?>Level iklan &amp; level akun dari putaran tarik yang sama (snapshot), semua sama.<?php endif; ?>
+    <?php if ($minta): ?> · tarik ulang otomatis diminta <?= e(date('H:i', strtotime((string)$minta['waktu']))) ?> (<?= count($minta['item']) ?> akun × tanggal)<?php endif; ?>
+    <?php if ($ulang && !empty($ulang['selesai'])): ?> · tarik ulang terakhir selesai <?= e(date('d/m H:i', strtotime((string)$ulang['selesai']))) ?><?php endif; ?></p>
   <div class="val-baris">
     <?php foreach ($v['brand'] + ['_' => $v['total']] as $t): ?>
-    <span class="pil"><?= $ik($t) ?> <b><?= e($t['nama']) ?></b> spent <?= rp($t['sp_i']) ?><?= $sel($t['sp_i'], $t['sp_a']) ?> · omset <?= rp($t['om_i']) ?><?= $sel($t['om_i'], $t['om_a']) ?> · purchase <?= number_format($t['pu_i'], 0, ',', '.') ?><?= $sel((float)$t['pu_i'], (float)$t['pu_a'], false) ?></span>
+    <?php $st = $t['status'] ?? 'merah'; ?><span class="pil st-<?= e($st) ?>"><?= $ik($t) ?> <b><?= e($t['nama']) ?></b> spent <?= rp($t['sp_i']) ?><?= $sel($t['sp_i'], $t['sp_a'], true, $st) ?> · omset <?= rp($t['om_i']) ?><?= $sel($t['om_i'], $t['om_a'], true, $st) ?> · purchase <?= number_format($t['pu_i'], 0, ',', '.') ?><?= $sel((float)$t['pu_i'], (float)$t['pu_a'], false, $st) ?></span>
     <?php endforeach; ?>
   </div>
   <p class="ket" style="margin:8px 0 0">Kiri = jumlah semua iklan (dasar klasifikasi), angka merah dalam kurung = selisih terhadap total akun yang sama dari Meta. Spend tanpa pajak.</p>
-  <details style="margin-top:8px" <?= $v['ok'] ? '' : 'open' ?>><summary style="cursor:pointer;font-weight:600">Per akun (<?= count(array_filter($v['akun'], function ($a) { return !$a['ok']; })) ?> tidak cocok dari <?= count($v['akun']) ?>)</summary>
+  <details style="margin-top:8px" <?= $v['status'] === 'merah' ? 'open' : '' ?>><summary style="cursor:pointer;font-weight:600">Per akun (<?= count(array_filter($v['akun'], function ($a) { return $a['status'] === 'merah'; })) ?> ❌ · <?= count(array_filter($v['akun'], function ($a) { return $a['status'] === 'gerak'; })) ?> ⏳ · <?= count(array_filter($v['akun'], function ($a) { return $a['status'] === 'pindah'; })) ?> ℹ️ dari <?= count($v['akun']) ?>)</summary>
   <div class="tabel" style="max-height:360px;overflow:auto;margin-top:8px"><table><thead><tr><th></th><th>Akun</th><th>Brand</th><th class="n">Spent iklan</th><th class="n">Spent akun</th><th class="n">Omset iklan</th><th class="n">Omset akun</th><th class="n">Purchase iklan</th><th class="n">Purchase akun</th></tr></thead><tbody>
-  <?php foreach ($v['akun'] as $t): ?><tr><td><?= $ik($t) ?></td><td><?= e($t['nama']) ?></td><td><?= e(ucfirst((string)$t['merek'])) ?></td><td class="n"><?= rp($t['sp_i']) ?></td><td class="n"><?= rp($t['sp_a']) ?></td><td class="n"><?= rp($t['om_i']) ?></td><td class="n"><?= rp($t['om_a']) ?></td><td class="n"><?= $t['pu_i'] ?></td><td class="n"><?= $t['pu_a'] ?></td></tr><?php endforeach; ?>
+  <?php foreach ($v['akun'] as $t): ?><tr class="st-<?= e($t['status']) ?>"><td><?= $ik($t) ?></td><td><?= e($t['nama']) ?></td><td><?= e(ucfirst((string)$t['merek'])) ?></td><td class="n"><?= rp($t['sp_i']) ?></td><td class="n"><?= rp($t['sp_a']) ?></td><td class="n"><?= rp($t['om_i']) ?></td><td class="n"><?= rp($t['om_a']) ?></td><td class="n"><?= $t['pu_i'] ?></td><td class="n"><?= $t['pu_a'] ?></td></tr><?php endforeach; ?>
   </tbody></table></div>
   <?php if ($v['beda']): ?>
-  <h2 style="margin:12px 0 6px;font-size:14px">Penyebab (akun × tanggal yang tidak sama)</h2>
-  <div class="tabel"><table><thead><tr><th>Akun</th><th>Tanggal</th><th class="n">Selisih spent</th><th class="n">Selisih omset</th><th class="n">Selisih purchase</th><th>Penyebab</th></tr></thead><tbody>
-  <?php foreach ($v['beda'] as $b): ?><tr><td><?= e($b['nama']) ?></td><td><?= e(date('d/m', strtotime($b['tanggal']))) ?></td><td class="n"><?= rp($b['sp_i'] - $b['sp_a']) ?></td><td class="n"><?= rp($b['om_i'] - $b['om_a']) ?></td><td class="n"><?= $b['pu_i'] - $b['pu_a'] ?></td><td style="white-space:normal;min-width:280px"><?= e($sebab($b)) ?></td></tr><?php endforeach; ?>
+  <h2 style="margin:12px 0 6px;font-size:14px">Akun × tanggal yang belum sama</h2>
+  <div class="tabel"><table><thead><tr><th></th><th>Akun</th><th>Tanggal</th><th class="n">Selisih spent</th><th class="n">Selisih omset</th><th class="n">Selisih purchase</th><th>Snapshot</th><th>Penyebab</th></tr></thead><tbody>
+  <?php foreach ($v['beda'] as $b): ?><tr class="st-<?= e($b['status']) ?>"><td><?= $b['status'] === 'gerak' ? '<span class="gerak" title="' . e($GERAK) . '">⏳</span>' : '<span class="no">❌</span>' ?></td><td><?= e($b['nama']) ?></td><td><?= e(date('d/m', strtotime($b['tanggal']))) ?></td><td class="n"><?= rp($b['sp_i'] - $b['sp_a']) ?></td><td class="n"><?= rp($b['om_i'] - $b['om_a']) ?></td><td class="n"><?= $b['pu_i'] - $b['pu_a'] ?></td><td class="ket" style="white-space:nowrap"><?= $b['snapshot'] ? '#' . (int)$b['snapshot'] . ' · ' . e(date('d/m H:i', strtotime((string)$b['snapshot_at']))) . ' · ditarik ' . (int)$b['coba'] . 'x' : '–' ?></td><td style="white-space:normal;min-width:280px"><?= $b['status'] === 'gerak' ? e($GERAK) . ' (Meta masih merevisi ' . ($b['tanggal'] >= date('Y-m-d') ? 'hari ini' : 'kemarin') . ').' : e($sebab($b)) ?></td></tr><?php endforeach; ?>
   </tbody></table></div>
   <?php endif; ?>
   <?php if (!empty($v['pindah'])): ?>
