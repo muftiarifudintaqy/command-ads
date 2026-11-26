@@ -72,8 +72,9 @@ $KARTU = [['Shopee', 'SHOPEE', [['Cost', 'Cost'], ['Omset', 'Omset'], ['Pesanan'
           ['All Platform', 'Daily', [['Cost', 'Daily Cost All'], ['CPR', 'Daily CPR All'], ['ROAS', 'Daily Roas All / ROMI']]]];
 $warna = $merk === 'skinlyfe' ? '#e0483e' : '#3b6fe0';
 ?><!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Laporan Harian — Montera Ads</title><link rel="icon" type="image/png" href="assets/montera-icon.png">
+<title>Laporan Harian — Montera Ads</title><link rel="icon" type="image/png" href="assets/montera-icon.png"><link rel="apple-touch-icon" href="assets/montera-icon.png">
 <style>
+.judul-ikon{display:inline-flex;align-items:center;gap:8px}.judul-ikon img{display:block;flex:none}
 :root{--w:<?= $warna ?>;--bg:#f4f5f7;--kartu:#fff;--teks:#1c1e21;--redup:#65676b;--garis:#e4e6eb}
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--teks)}
 .atas{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 18px;background:#fff;border-bottom:1px solid var(--garis);position:sticky;top:0;z-index:5}
@@ -93,7 +94,7 @@ td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:
 tfoot td{font-weight:700;background:#f0f2f5}tfoot td:first-child{background:#f0f2f5}tbody tr:hover td{background:#f7f8fa}
 </style></head><body>
 <div class="atas">
-  <a class="kembali" href="index.php">← Dashboard</a><h1>Laporan Harian</h1>
+  <a class="kembali" href="index.php">← Dashboard</a><h1 class="judul-ikon"><img src="assets/montera-icon.png" alt="" width="28" height="24">Laporan Harian</h1>
   <div class="tg"><a href="?merk=prepare&bulan=<?= e($bln) ?>" class="<?= $merk === 'prepare' ? 'aktif' : '' ?>">Prepare</a><a href="?merk=skinlyfe&bulan=<?= e($bln) ?>" class="<?= $merk === 'skinlyfe' ? 'aktif' : '' ?>">Skinlyfe</a></div>
   <form method="get"><input type="hidden" name="merk" value="<?= e($merk) ?>"><input type="month" name="bulan" value="<?= e($bln) ?>" onchange="this.form.submit()"></form>
   <span class="kecil"><?= $res ? 'Diperbarui ' . e((new DateTime($res['diambil'] ?? 'now'))->setTimezone($tz)->format('d/m H:i')) . ' · ' : '' ?><a href="?merk=<?= e($merk) ?>&bulan=<?= e($bln) ?>&segar=1">Muat ulang</a></span>

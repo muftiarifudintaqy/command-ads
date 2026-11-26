@@ -96,6 +96,7 @@ $per = ($G['per'] ?? '') === 'iklan' ? 'iklan' : 'konten';   // konten = nama ko
 $daftar = kr_daftar($db);
 $iklan = kr_iklan($db, $dari, $sampai, $merek);
 $jmlIklan = count($iklan);
+$barisIklan = $iklan;   // [26 Nov v5] level iklan (ad ID) — dasar kolom Pencarian
 if ($per === 'konten') $iklan = kr_per_konten($iklan);
 $semuaKreator = [];
 foreach ($iklan as $a) $semuaKreator[$a['kreator']['nama']] = true;
@@ -120,6 +121,9 @@ foreach ($rekap as $r) { $total['jml'] += $r['jml']; foreach (KR_KATEGORI as $k)
 $tanpaKode = kr_tanpa_kode($db);
 $riwayat = $db->query("SELECT * FROM kreator_log ORDER BY id DESC LIMIT 30")->fetchAll();
 $WARNA = ['TESTING' => '#64748b', 'OPPORTUNITY' => '#0891b2', 'HIGH POTENTIAL' => '#7c3aed', 'NOT PERFORMING' => '#dc2626', 'PERFORMING' => '#d97706', 'WINNING' => '#16a34a', 'TOP WINNING' => '#15803d'];
+// [26 Nov v5] rumus label (tooltip + legenda) — sama persis dengan kr_kategori()
+$KAT_RUMUS = ['TESTING' => 'Spent < Rp1 jt dan ROAS < 3', 'OPPORTUNITY' => 'Spent < Rp1 jt dan ROAS 3 sampai < 8', 'HIGH POTENTIAL' => 'Spent < Rp1 jt dan ROAS ≥ 8',
+              'NOT PERFORMING' => 'Spent ≥ Rp1 jt dan ROAS < 2', 'PERFORMING' => 'Spent ≥ Rp1 jt dan ROAS 2 sampai < 3', 'WINNING' => 'Spent Rp1–5 jt dan ROAS ≥ 3', 'TOP WINNING' => 'Spent > Rp5 jt dan ROAS ≥ 3'];
 $SUMBER = ['manual-iklan' => 'manual (iklan ini)', 'manual-konten' => 'manual (konten)', 'manual-campaign' => 'manual (campaign)', 'kode' => 'kode di nama iklan', 'kode-nama' => 'nama kreator di nama iklan (kode creator.skinlyfe.id)', 'ambigu' => 'ambigu: cocok > 1 kreator', 'tidak-dikenal' => 'kode belum terdaftar', 'belum' => 'tanpa kode'];
 $roasTxt = function (float $sp, float $om) { return $sp > 0 ? number_format($om / $sp, 2, ',', '.') : '–'; };
 $q = function (array $x) use ($pr, $dari, $sampai, $merek, $fk, $per) { return '?' . http_build_query(array_merge(['p' => $pr, 'dari' => $dari, 'sampai' => $sampai, 'merek' => $merek, 'kreator' => $fk, 'per' => $per], $x)); };
@@ -146,7 +150,8 @@ $sebab = function (array $b) use ($pindah, $kemarin) {
 if (($G['export'] ?? '') === 'xlsx') { require __DIR__ . '/kreator_xlsx.php'; exit; }
 ?><!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Konten per Kreator</title>
+<title>Konten per Kreator — Montera Ads</title>
+<link rel="icon" type="image/svg+xml" href="assets/ikon-kreator.svg"><link rel="icon" type="image/png" sizes="32x32" href="assets/ikon-kreator-32.png"><link rel="apple-touch-icon" href="assets/ikon-kreator-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--w:#2563eb;--line:#e2e8f0;--muted:#64748b;--text:#0f172a;--bg:#f6f7fb}
@@ -154,6 +159,23 @@ if (($G['export'] ?? '') === 'xlsx') { require __DIR__ . '/kreator_xlsx.php'; ex
 body{margin:0;font:14px/1.4 'Inter',-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased}
 .atas{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 20px;background:rgba(255,255,255,.9);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 .atas h1{font-size:19px;margin:0;font-weight:800;letter-spacing:-.02em}
+.judul-ikon{display:inline-flex;align-items:center;gap:8px}.judul-ikon img{flex:none;display:block}
+/* [26 Nov v5] pencarian konten + legenda label */
+.cari-w{position:relative;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.cari-w input{flex:1;min-width:240px;height:40px;font-size:14px}
+.saran{position:absolute;left:0;right:0;top:44px;z-index:8;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.14);max-height:360px;overflow:auto;display:none;padding:4px}
+.saran.buka{display:block}
+.saran button{display:flex;width:100%;height:auto;align-items:center;gap:8px;padding:8px 10px;border:0;border-radius:8px;background:none;color:var(--text);font-weight:400;text-align:left;cursor:pointer}
+.saran button:hover,.saran button.sorot{background:#eef2ff}
+.saran .jn{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;min-width:54px}
+.saran .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.saran .nm b{font-weight:700}
+.saran .ct{font-size:12px;color:var(--muted);white-space:nowrap}
+.saran .kosong{padding:10px;color:var(--muted);font-size:13px}
+.legenda{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0;font-size:12px;color:var(--muted)}
+.legenda span{display:inline-flex;align-items:center;gap:6px}
+.kat[title]{cursor:help}
+.hasil-ring{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 8px;font-size:13.5px}.hasil-ring b{font-size:15px}
+@media (max-width:600px){.saran .jn{display:none}.saran .ct{display:none}}
 .kembali{color:var(--w);text-decoration:none;font-weight:600}
 .atas .kanan{margin-left:auto;color:var(--muted);font-size:13px}
 .isi{max-width:1280px;margin:0 auto;padding:16px 20px 60px}
@@ -206,7 +228,7 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
 @media (max-width:700px){.atas{padding:10px 14px}.isi{padding:12px 14px 50px}.atas .kanan{margin-left:0;width:100%}}
 </style></head><body>
 <div class="atas">
-  <a class="kembali" href="index.php">← Dashboard</a><h1>Konten per Kreator</h1>
+  <a class="kembali" href="index.php">← Dashboard</a><h1 class="judul-ikon"><img src="assets/ikon-kreator.svg" alt="" width="30" height="30">Konten per Kreator</h1>
   <span class="kanan">Masuk sebagai <b><?= e($user) ?></b> · data Meta level iklan (tanpa pajak), periode <?= e(date('d/m/Y', strtotime($dari))) ?> – <?= e(date('d/m/Y', strtotime($sampai))) ?></span>
 </div>
 <div class="isi">
@@ -260,7 +282,7 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
   <a href="#daftar" class="win jml-kartu" data-k="" data-c="WINNING|TOP WINNING"><span>Winning + Top Winning</span><b><?= $winPlus ?></b></a>
 </div>
 
-<?php /* validasi: total semua iklan (dasar klasifikasi) = total level akun Meta (Ads Manager) */ $v = $val; $ik = function ($t) { return $t['ok'] ? '<span class="ok">✅</span>' : '<span class="no">❌</span>'; };
+<?php /* validasi: total semua iklan (dasar klasifikasi) = total level akun Meta (Ads Manager) */ $v = $val; $ik = function ($t) { return !empty($t['pindah']) ? '<span title="purchase/omset dicatat Meta di akun lain (atribusi CPAS lintas akun) — total brand sama">ℹ️</span>' : ($t['ok'] ? '<span class="ok">✅</span>' : '<span class="no">❌</span>'); };
   $sel = function (float $a, float $b, bool $rp = true) { $d = $a - $b; return round($d) == 0 ? '' : ' <span class="no">(' . ($d > 0 ? '+' : '−') . ($rp ? rp(abs($d)) : number_format(abs($d), 0, ',', '.')) . ')</span>'; }; ?>
 <div class="kartu" id="validasi">
   <h2><?= $v['ok'] ? '✅' : '❌' ?> Validasi: total semua kreator = total Ads Manager (level akun) <span class="ket" style="font-weight:400">· data ditarik <?= $jamTarik ? e(date('d/m H:i', strtotime($jamTarik))) : '-' ?></span></h2>
@@ -278,6 +300,13 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
   <h2 style="margin:12px 0 6px;font-size:14px">Penyebab (akun × tanggal yang tidak sama)</h2>
   <div class="tabel"><table><thead><tr><th>Akun</th><th>Tanggal</th><th class="n">Selisih spent</th><th class="n">Selisih omset</th><th class="n">Selisih purchase</th><th>Penyebab</th></tr></thead><tbody>
   <?php foreach ($v['beda'] as $b): ?><tr><td><?= e($b['nama']) ?></td><td><?= e(date('d/m', strtotime($b['tanggal']))) ?></td><td class="n"><?= rp($b['sp_i'] - $b['sp_a']) ?></td><td class="n"><?= rp($b['om_i'] - $b['om_a']) ?></td><td class="n"><?= $b['pu_i'] - $b['pu_a'] ?></td><td style="white-space:normal;min-width:280px"><?= e($sebab($b)) ?></td></tr><?php endforeach; ?>
+  </tbody></table></div>
+  <?php endif; ?>
+  <?php if (!empty($v['pindah'])): ?>
+  <h2 style="margin:12px 0 6px;font-size:14px">ℹ️ Purchase dicatat Meta di akun lain (tidak memengaruhi total)</h2>
+  <p class="ket" style="margin:0 0 6px">Spend akun-akun ini sama persis. Meta menghitung purchase/omset katalog CPAS di akun A pada level iklan, tapi di akun B pada level akun (brand &amp; tanggal sama). Selisihnya saling menutup, jadi total brand = Ads Manager. Tarik ulang data tidak mengubahnya (sudah dicoba).</p>
+  <div class="tabel"><table><thead><tr><th>Akun</th><th>Tanggal</th><th class="n">Spent (iklan = akun)</th><th class="n">Selisih omset</th><th class="n">Selisih purchase</th></tr></thead><tbody>
+  <?php foreach ($v['pindah'] as $b): ?><tr><td><?= e($b['nama']) ?></td><td><?= e(date('d/m', strtotime($b['tanggal']))) ?></td><td class="n"><?= rp($b['sp_i']) ?></td><td class="n"><?= ($b['om_i'] - $b['om_a'] > 0 ? '+' : '') . rp($b['om_i'] - $b['om_a']) ?></td><td class="n"><?= ($b['pu_i'] - $b['pu_a'] > 0 ? '+' : '') . ($b['pu_i'] - $b['pu_a']) ?></td></tr><?php endforeach; ?>
   </tbody></table></div>
   <?php endif; ?>
   </details>
@@ -301,6 +330,33 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
   </table></div>
 </div>
 
+<?php /* [26 Nov v5, Mufti] PENCARIAN konten: naming konten / kreator / kode / produk → semua iklan konten itu + ringkasan. Indeks ringkas (level iklan, periode & brand di atas) di halaman, cari di browser. */
+  $IDX = ['ak' => [], 'kr' => [], 'pr' => [], 'r' => []]; $ix = function (array &$daftar, string $v) { $i = array_search($v, $daftar, true); if ($i === false) { $daftar[] = $v; $i = count($daftar) - 1; } return $i; };
+  foreach ($barisIklan as $a) {
+      $krn = $a['kreator']['nama'] . ($a['kreator']['kode'] && strpos((string)$a['kreator']['kode'], '#') !== 0 ? ' (' . $a['kreator']['kode'] . ')' : '');
+      $IDX['r'][] = [$a['konten'], $a['ad_name'], $a['campaign_name'], $ix($IDX['ak'], (string)$a['akun']), $ix($IDX['kr'], $krn), $ix($IDX['pr'], (string)$a['produk']),
+                     round($a['spend']), round($a['omset']), (int)$a['purch'], $a['merek'] === 'skinlyfe' ? 's' : 'p', (string)$a['ad_id'], $a['merek'] . '|' . $a['konten_kunci'] . '|' . $a['produk'] . '|' . $a['kreator']['nama']];
+  } ?>
+<div class="kartu" id="cari-konten">
+  <h2 style="display:flex;align-items:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Cari konten</h2>
+  <p class="ket" style="margin:-4px 0 10px">Ketik naming konten (mis. <b>alessiacestaro</b>, <b>stitch 29D</b>, <b>ALESSIA JJ</b>), kreator, kode, atau produk. Rekomendasi muncul saat mengetik — pilih salah satu (tidak terisi otomatis), atau tekan <b>Cari</b> untuk semua iklan yang namanya mengandung kata itu. Data = periode &amp; brand di filter atas (<?= number_format(count($barisIklan), 0, ',', '.') ?> iklan).</p>
+  <div class="cari-w">
+    <input id="qKonten" type="search" placeholder="Cari naming konten, kreator, kode, produk…" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-controls="saranKonten" aria-expanded="false" role="combobox">
+    <button type="button" id="btnCariKonten">Cari</button>
+    <div class="saran" id="saranKonten" role="listbox"></div>
+  </div>
+  <div class="legenda" aria-label="Arti label">
+    <?php foreach (KR_KATEGORI as $k): ?><span title="<?= e($k . ': ' . $KAT_RUMUS[$k]) ?>"><span class="kat" style="background:<?= $WARNA[$k] ?>"><?= e($k) ?></span><?= e($KAT_RUMUS[$k]) ?></span><?php endforeach; ?>
+  </div>
+  <div id="hasilKonten" style="display:none;margin-top:14px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="chip-f" id="hasilJudul"></span><button type="button" class="abu" id="hasilTutup" style="height:28px;padding:0 10px;font-size:12px">Tutup hasil</button></div>
+    <div class="hasil-ring" id="hasilRing"></div>
+    <div class="tabel" style="max-height:480px;overflow:auto"><table><thead><tr><th>Nama iklan</th><th>Akun</th><th class="n">Spent</th><th class="n">Omset</th><th class="n">ROAS</th><th class="n">Purchase</th><th class="n">CPA</th><th>Label</th></tr></thead><tbody id="hasilBaris"></tbody>
+      <tfoot><tr id="hasilTotal"></tr></tfoot></table></div>
+  </div>
+</div>
+<script id="idxKonten" type="application/json"><?= json_encode($IDX, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+
 <div class="kartu" id="daftar">
   <h2>Daftar konten <span id="judulF"></span></h2>
   <p class="ket" style="margin:-4px 0 10px">Klik angka di rekap untuk menyaring. Kreator manual menang atas kode di nama iklan; tiap perubahan tercatat (siapa &amp; kapan).</p>
@@ -316,7 +372,7 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
         <td class="nama-iklan" title="<?= e($a['ad_name']) ?> (ID <?= e($a['ad_id']) ?>)"><?= e($a['ad_name']) ?></td>
         <?php endif; ?>
         <td><b><?= e($kr['nama']) ?></b><br><span class="sumber"><?= e($SUMBER[$kr['sumber']]) ?><?= $kr['oleh'] ? ' · ' . e($kr['oleh']) . ' ' . e(date('d/m H:i', strtotime((string)$kr['waktu']))) : '' ?></span></td>
-        <td><span class="kat" style="background:<?= $WARNA[$a['kategori']] ?>"><?= e($a['kategori']) ?></span></td>
+        <td><span class="kat" style="background:<?= $WARNA[$a['kategori']] ?>" title="<?= e($a['kategori'] . ': ' . $KAT_RUMUS[$a['kategori']]) ?>"><?= e($a['kategori']) ?></span></td>
         <td class="n"><?= rp($a['spend']) ?></td><td class="n"><?= rp($a['omset']) ?></td><td class="n"><?= (is_infinite($a['roas']) ? '∞' : number_format($a['roas'], 2, ',', '.')) ?></td>
         <td class="n"><?= number_format($a['purch'], 0, ',', '.') ?></td><td class="n"><?= $a['cpa'] !== null ? rp($a['cpa']) : '–' ?></td>
         <td class="nama-iklan" title="<?= e($a['campaign_name']) ?>"><?= e($a['campaign_name']) ?><br><span class="sumber"><?= e(ucfirst((string)$a['merek'])) ?> · <?= e($a['akun']) ?></span></td>
@@ -460,6 +516,62 @@ document.querySelectorAll('a.jml, a.jml-kartu').forEach((a) => a.onclick = () =>
       pesan(j.pesan || (j.ok ? 'Tersimpan' : 'Gagal')); if (j.ok) setTimeout(() => location.reload(), 800); } catch (er) { pesan('Gagal: ' + er.message); } finally { e.target.disabled = false; }
   };
   saring();
+})();
+</script>
+<script>
+/* [26 Nov v5] Cari konten: rekomendasi saat mengetik (dipilih manual), hasil = semua iklan + ringkasan; label = rumus kr_kategori */
+(function () {
+  const el = document.getElementById('idxKonten'); if (!el) return;
+  const D = JSON.parse(el.textContent), WARNA = <?= json_encode($WARNA) ?>, RUMUS = <?= json_encode($KAT_RUMUS, JSON_UNESCAPED_UNICODE) ?>;
+  const inp = document.getElementById('qKonten'), box = document.getElementById('saranKonten'), btn = document.getElementById('btnCariKonten');
+  const H = document.getElementById('hasilKonten');
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const rp = (x) => 'Rp' + Math.round(x).toLocaleString('id-ID');
+  const kat = (sp, om) => { const r = sp > 0 ? om / sp : (om > 0 ? Infinity : 0);
+    if (sp < 1e6) return r >= 8 ? 'HIGH POTENTIAL' : (r >= 3 ? 'OPPORTUNITY' : 'TESTING'); if (r < 2) return 'NOT PERFORMING'; if (r < 3) return 'PERFORMING'; return sp > 5e6 ? 'TOP WINNING' : 'WINNING'; };
+  const chip = (k) => `<span class="kat" style="background:${WARNA[k]}" title="${esc(k + ': ' + RUMUS[k])}">${esc(k)}</span>`;
+  const roas = (sp, om) => sp > 0 ? (om / sp).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (om > 0 ? '∞' : '–');
+  const norm = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
+  const R = D.r.map((r) => ({ konten: r[0], nama: r[1], cmp: r[2], akun: D.ak[r[3]], kr: D.kr[r[4]], pr: D.pr[r[5]], sp: r[6], om: r[7], pu: r[8], id: r[10], g: r[11],
+    tKonten: norm(r[0] + ' ' + D.pr[r[5]] + ' ' + D.kr[r[4]]), tSemua: norm([r[0], r[1], r[2], D.kr[r[4]], D.pr[r[5]], D.ak[r[3]]].join(' ')) }));
+  const cocok = (t, tok) => tok.every((w) => t.includes(w));
+  const kumpul = (rows, kunci) => { const m = new Map(); rows.forEach((r) => { const k = kunci(r); const x = m.get(k) || { n: 0, sp: 0, om: 0, pu: 0, r }; x.n++; x.sp += r.sp; x.om += r.om; x.pu += r.pu; m.set(k, x); }); return [...m.values()].sort((a, b) => b.sp - a.sp); };
+  let saran = [], sorot = -1;
+  function bangun() {
+    const q = norm(inp.value), tok = q.split(' ').filter(Boolean); sorot = -1;
+    if (q.length < 2) { tutup(); return; }
+    const kont = kumpul(R.filter((r) => cocok(r.tKonten, tok)), (r) => r.g).slice(0, 10).map((x) => ({ jenis: 'Konten', judul: x.r.konten, sub: x.r.pr + ' · ' + x.r.kr, x, f: (r) => r.g === x.r.g }));
+    const krs = kumpul(R.filter((r) => cocok(norm(r.kr), tok)), (r) => r.kr).slice(0, 4).map((x) => ({ jenis: 'Kreator', judul: x.r.kr, sub: '', x, f: (r) => r.kr === x.r.kr }));
+    const prs = kumpul(R.filter((r) => cocok(norm(r.pr), tok)), (r) => r.pr).slice(0, 3).map((x) => ({ jenis: 'Produk', judul: x.r.pr, sub: '', x, f: (r) => r.pr === x.r.pr }));
+    const semua = R.filter((r) => cocok(r.tSemua, tok));
+    saran = [...kont, ...krs, ...prs];
+    if (semua.length) saran.push({ jenis: 'Semua', judul: 'Semua iklan yang mengandung “' + inp.value.trim() + '”', sub: '', x: { n: semua.length, sp: semua.reduce((s, r) => s + r.sp, 0), om: semua.reduce((s, r) => s + r.om, 0) }, f: (r) => cocok(r.tSemua, tok) });
+    box.innerHTML = saran.length ? saran.map((s, i) => `<button type="button" role="option" data-i="${i}"><span class="jn">${s.jenis}</span><span class="nm"><b>${esc(s.judul)}</b>${s.sub ? ' <span class="ct">· ' + esc(s.sub) + '</span>' : ''}</span><span class="ct">${s.x.n} iklan</span>${s.jenis === 'Semua' ? '' : chip(kat(s.x.sp, s.x.om))}</button>`).join('')
+      : '<div class="kosong">Tidak ada konten / kreator / produk yang cocok di periode ini.</div>';
+    box.classList.add('buka'); inp.setAttribute('aria-expanded', 'true');
+  }
+  function tutup() { box.classList.remove('buka'); inp.setAttribute('aria-expanded', 'false'); sorot = -1; }
+  function tampil(s) {
+    const rows = R.filter(s.f).sort((a, b) => b.sp - a.sp); tutup();
+    const sp = rows.reduce((t, r) => t + r.sp, 0), om = rows.reduce((t, r) => t + r.om, 0), pu = rows.reduce((t, r) => t + r.pu, 0), k = kat(sp, om);
+    document.getElementById('hasilJudul').textContent = s.jenis + ': ' + s.judul + (s.sub ? ' · ' + s.sub : '');
+    document.getElementById('hasilRing').innerHTML = `<span><b>${rows.length}</b> iklan</span><span>Spent <b>${rp(sp)}</b></span><span>Omset <b>${rp(om)}</b></span><span>ROAS <b>${roas(sp, om)}</b></span><span>Purchase <b>${pu.toLocaleString('id-ID')}</b></span><span>CPA <b>${pu ? rp(sp / pu) : '–'}</b></span><span>Label total ${chip(k)}</span>`;
+    document.getElementById('hasilBaris').innerHTML = rows.map((r) => `<tr><td class="nama-iklan" title="${esc(r.nama + ' (ID ' + r.id + ') · ' + r.cmp)}">${esc(r.nama)}<br><span class="sumber">${esc(r.konten)} · ${esc(r.pr)} · ${esc(r.kr)}</span></td><td>${esc(r.akun)}</td><td class="n">${rp(r.sp)}</td><td class="n">${rp(r.om)}</td><td class="n">${roas(r.sp, r.om)}</td><td class="n">${r.pu.toLocaleString('id-ID')}</td><td class="n">${r.pu ? rp(r.sp / r.pu) : '–'}</td><td>${chip(kat(r.sp, r.om))}</td></tr>`).join('');
+    document.getElementById('hasilTotal').innerHTML = `<td>Total ${rows.length} iklan</td><td></td><td class="n">${rp(sp)}</td><td class="n">${rp(om)}</td><td class="n">${roas(sp, om)}</td><td class="n">${pu.toLocaleString('id-ID')}</td><td class="n">${pu ? rp(sp / pu) : '–'}</td><td>${chip(k)}</td>`;
+    H.style.display = ''; H.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  let t0; inp.addEventListener('input', () => { clearTimeout(t0); t0 = setTimeout(bangun, 120); });
+  inp.addEventListener('focus', () => { if (norm(inp.value).length >= 2) bangun(); });
+  inp.addEventListener('keydown', (e) => {
+    const b = [...box.querySelectorAll('button')];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (!box.classList.contains('buka')) bangun(); e.preventDefault(); sorot = Math.max(0, Math.min(b.length - 1, sorot + (e.key === 'ArrowDown' ? 1 : -1))); b.forEach((x, i) => x.classList.toggle('sorot', i === sorot)); if (b[sorot]) b[sorot].scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (sorot >= 0 && saran[sorot]) tampil(saran[sorot]); else btn.click(); }
+    else if (e.key === 'Escape') tutup();
+  });
+  box.addEventListener('mousedown', (e) => { const b = e.target.closest('button[data-i]'); if (b) { e.preventDefault(); tampil(saran[+b.dataset.i]); } });
+  btn.onclick = () => { bangun(); const s = saran.find((x) => x.jenis === 'Semua'); if (s) tampil(s); else if (norm(inp.value).length >= 2) { tutup(); document.getElementById('hasilJudul').textContent = 'Tidak ada iklan yang cocok: ' + inp.value.trim(); document.getElementById('hasilRing').innerHTML = ''; document.getElementById('hasilBaris').innerHTML = ''; document.getElementById('hasilTotal').innerHTML = ''; H.style.display = ''; } };
+  document.addEventListener('click', (e) => { if (!e.target.closest('.cari-w')) tutup(); });
+  document.getElementById('hasilTutup').onclick = () => { H.style.display = 'none'; };
 })();
 </script>
 </body></html>

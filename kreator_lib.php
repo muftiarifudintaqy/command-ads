@@ -305,14 +305,36 @@ function kr_validasi(PDO $db, string $dari, string $sampai, string $merek = ''):
         unset($t);
     }
     $cek = function (array $t) { return round($t['sp_i']) == round($t['sp_a']) && round($t['om_i']) == round($t['om_a']) && $t['pu_i'] == $t['pu_a']; };
+    /* [26 Nov v5] purchase/omset yang Meta catat di akun A pada level iklan tapi di akun B pada level akun (atribusi CPAS lintas akun, brand & tanggal sama)
+       = 'pindah': spend sama persis, selisih purchase & omset antar-akun saling menutup → total brand = Ads Manager. Ditandai ℹ️ (bukan ❌), tetap ditampilkan. */
+    $grp = [];
+    foreach ($hari as $kh => $t) if (!$cek($t)) $grp[$t['merek'] . '|' . $t['tanggal']][] = $kh;
+    $pindah = []; $kurang = [];   // kurang[act_id] = selisih (pu, om) yang sudah dijelaskan 'pindah'
+    foreach ($grp as $ks) {
+        $spSama = true; $dpu = 0; $dom = 0.0;
+        foreach ($ks as $kh) { $t = $hari[$kh]; if (round($t['sp_i']) != round($t['sp_a'])) $spSama = false; $dpu += $t['pu_i'] - $t['pu_a']; $dom += $t['om_i'] - $t['om_a']; }
+        if (!$spSama || $dpu !== 0 || round($dom) != 0 || count($ks) < 2) continue;
+        foreach ($ks as $kh) {
+            $hari[$kh]['pindah'] = true; $pindah[] = $hari[$kh];
+            $act = explode('|', $kh)[0];
+            $kurang[$act]['pu'] = ($kurang[$act]['pu'] ?? 0) + $hari[$kh]['pu_i'] - $hari[$kh]['pu_a'];
+            $kurang[$act]['om'] = ($kurang[$act]['om'] ?? 0) + $hari[$kh]['om_i'] - $hari[$kh]['om_a'];
+        }
+    }
     foreach ($brand as $m => &$t) { $t['nama'] = ucfirst((string)$m); $t['ok'] = $cek($t); } unset($t);
-    foreach ($akun as &$t) $t['ok'] = $cek($t); unset($t);
+    foreach ($akun as $act => &$t) {
+        $t['ok'] = $cek($t); $t['pindah'] = false;
+        if (!$t['ok'] && isset($kurang[$act]) && round($t['sp_i']) == round($t['sp_a'])
+            && $t['pu_i'] - $t['pu_a'] === $kurang[$act]['pu'] && round($t['om_i'] - $t['om_a'] - $kurang[$act]['om']) == 0) { $t['ok'] = true; $t['pindah'] = true; }
+    }
+    unset($t);
     $total['ok'] = $cek($total);
-    $beda = array_values(array_filter($hari, function ($t) use ($cek) { return !$cek($t); }));
+    $beda = array_values(array_filter($hari, function ($t) use ($cek) { return !$cek($t) && empty($t['pindah']); }));
+    usort($pindah, function ($a, $b) { return [$a['tanggal'], $a['nama']] <=> [$b['tanggal'], $b['nama']]; });
     usort($beda, function ($a, $b) { return [$a['merek'], $a['nama'], $a['tanggal']] <=> [$b['merek'], $b['nama'], $b['tanggal']]; });
     $akun = array_values($akun); usort($akun, function ($a, $b) { return [$a['ok'], $a['merek'], $a['nama']] <=> [$b['ok'], $b['merek'], $b['nama']]; });
     ksort($brand);
-    return ['brand' => $brand, 'akun' => $akun, 'total' => $total, 'beda' => $beda, 'ok' => $total['ok'] && !$beda];
+    return ['brand' => $brand, 'akun' => $akun, 'total' => $total, 'beda' => $beda, 'pindah' => $pindah, 'ok' => $total['ok'] && !$beda && !array_filter($brand, function ($t) { return !$t['ok']; })];
 }
 
 /** jam data terakhir ditarik (sinkron ok terakhir) */

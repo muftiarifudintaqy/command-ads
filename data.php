@@ -229,8 +229,9 @@ $warna = $merk === 'skinlyfe' ? '#e0483e' : '#3b6fe0';
 $q = $db->prepare("SELECT id, nama, aktif FROM akun WHERE merek = ? ORDER BY aktif DESC, urutan, id"); $q->execute([$merk]); $AKB = $q->fetchAll(); $akunAktif = (int)($_GET['akun'] ?? 0);
 $url = function (array $x) use ($merk, $tab, $bln) { return '?' . http_build_query(array_merge(['merk' => $merk, 'tab' => $tab, 'bulan' => $bln], $x)); };
 ?><!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Data Ads — Montera</title><link rel="icon" type="image/png" href="assets/montera-icon.png">
+<title>Data Ads — Montera</title><link rel="icon" type="image/png" href="assets/montera-icon.png"><link rel="apple-touch-icon" href="assets/montera-icon.png">
 <style>
+.judul-ikon{display:inline-flex;align-items:center;gap:8px}.judul-ikon img{display:block;flex:none}
 :root{--w:<?= $warna ?>;--bg:#f4f6fa;--teks:#0f172a;--redup:#64748b;--garis:#e8ebf1}
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--teks);font-size:14px}
 .atas{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 20px;background:#fff;border-bottom:1px solid var(--garis);position:sticky;top:0;z-index:20}
@@ -333,7 +334,7 @@ table.lap tfoot .rp{font-weight:600}
 table.lap tr.ket-kosong td{font-size:12.5px!important;color:#64748b!important;font-weight:500!important;text-align:left!important;padding:5px 8px!important;background:#fafbfc!important;position:static!important}
 </style></head><body>
 <div class="atas">
-  <a class="kembali" href="index.php">← Dashboard</a><h1>Data Ads</h1>
+  <a class="kembali" href="index.php">← Dashboard</a><h1 class="judul-ikon"><img src="assets/montera-icon.png" alt="" width="28" height="24">Data Ads</h1>
   <div class="tg"><a href="<?= e('?' . http_build_query(['merk' => 'prepare', 'tab' => $tab, 'bulan' => $bln])) ?>" class="<?= $merk === 'prepare' ? 'on' : '' ?>">Prepare</a><a href="<?= e('?' . http_build_query(['merk' => 'skinlyfe', 'tab' => $tab, 'bulan' => $bln])) ?>" class="<?= $merk === 'skinlyfe' ? 'on' : '' ?>">Skinlyfe</a></div>
   <div class="tab"><a href="<?= e($url(['tab' => 'laporan'])) ?>" class="<?= $tab === 'laporan' ? 'on' : '' ?>">Laporan</a><a href="<?= e($url(['tab' => 'tahun'])) ?>" class="<?= $tab === 'tahun' ? 'on' : '' ?>">Tahunan</a><a href="<?= e($url(['tab' => 'input'])) ?>" class="<?= $tab === 'input' ? 'on' : '' ?>">Input Shopee</a><a href="<?= e($url(['tab' => 'akun', 'akun' => null])) ?>" class="<?= $tab === 'akun' ? 'on' : '' ?>">Akun CPAS</a><a href="<?= e($url(['tab' => 'arsip'])) ?>" class="<?= $tab === 'arsip' ? 'on' : '' ?>">Arsip Laporan</a></div>
   <form method="get"><input type="hidden" name="merk" value="<?= e($merk) ?>"><input type="hidden" name="tab" value="<?= e($tab) ?>"><input type="month" name="bulan" value="<?= e($bln) ?>" onchange="this.form.submit()"></form>
