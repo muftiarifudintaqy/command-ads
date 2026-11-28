@@ -218,6 +218,12 @@ for ($d = 1; $d <= $jml; $d++) {
     $HARI[$t] = $r;
     if ($r['isi']) { foreach (['sc', 'so', 'sp', 'mc', 'mo', 'mp', 'ma', 'ca'] as $k) $TOT[$k] += $r[$k]; $TOT['n']++; }
 }
+/* [gerbang 28 Nov, Mufti] GERBANG VALID: tanggal yang GAGAL cek (ERP Validasi Harian: order/omzet/iklan beda dengan sumber setelah ditarik ulang 3x)
+   → tim melihat "sedang dicek" di baris itu, total & ringkasan ikut ditahan; admin melihat angka + alasan. Logika = ERP Data_valid (gerbang_lib.php). */
+require_once __DIR__ . '/gerbang_lib.php';
+$gbAdm = gb_admin(); $gbSd = min($akhir, date('Y-m-d', strtotime('-1 day')));
+$gbSv = $awal <= $gbSd ? gb_dv()->status(['order', 'omzet', 'iklan'], $awal, $gbSd) : ['valid' => true, 'tingkat' => 'valid', 'alasan' => [], 'dicek' => ''];
+$gbSet = $gbAdm || $awal > $gbSd ? [] : array_fill_keys(gb_dv()->tanggal_gagal(['order', 'omzet', 'iklan'], $awal, $gbSd), true);
 function bagi(float $a, float $b): ?float { return $b ? $a / $b : null; }
 function rp(?float $n): string { return $n === null ? '–' : 'Rp' . number_format(round($n), 0, ',', '.'); }
 function an(?float $n): string { return $n === null ? '–' : number_format(round($n), 0, ',', '.'); }
@@ -355,7 +361,11 @@ table.lap tr.ket-kosong td{font-size:12.5px!important;color:#64748b!important;fo
   $avgS = bagi($TOT['so'], $TOT['sc']); $avgM = bagi($TOT['mo'], $TOT['mc']); $avgA = bagi($TOT['so'], $TOT['ca']);
   $pl = function (?float $v, ?float $rata) { if ($v === null || !$rata) return rs($v); $c = $v >= $rata ? 'g1' : ($v >= $rata * 0.85 ? 'g2' : 'g3'); return '<span class="pl ' . $c . '">' . rs($v) . '</span>'; };
 ?>
-  <?php if ($a): ?>
+  <?php if (!$gbSv['valid']): /* [gerbang 28 Nov] status cek: tim singkat, admin alasan */ ?><div class="ket" style="margin:0 0 8px;padding:6px 10px;border-radius:8px;<?= $gbAdm && $gbSv['tingkat'] === 'gagal' ? 'background:#fef2f2;color:#991b1b' : 'background:#f1f5f9;color:#475569' ?>">
+    <?= $gbAdm ? ($gbSv['tingkat'] === 'gagal' ? '❌ <b>Gagal cek — ditahan dari tim</b>: ' : '⏳ <b>Belum valid</b>: ') . e(implode('; ', $gbSv['alasan'])) . ' · <a href="' . e(GB_PERLU_DICEK) . '">Perlu dicek</a>'
+               : '⏳ <b>Sedang dicek</b> — ' . ($gbSet ? 'baris bertanda "sedang dicek" ditahan sampai lolos pengecekan.' : 'angka sementara, bisa berubah.') ?></div><?php endif; ?>
+  <?php if ($a && $gbSet): ?><div class="ket">⏳ Ringkasan &amp; total bulan ini <b>sedang dicek</b> — tampil lagi setelah semua tanggal lolos pengecekan.</div>
+  <?php elseif ($a): ?>
   <?php $rk = '*Laporan ' . ucfirst($merk) . ' — ' . $label($a['t']) . "*\n"
       . 'Omset Shopee: ' . rp($a['so']) . "\n" . 'Pesanan: ' . an($a['sp']) . "\n" . 'ROAS Shopee: ' . rs(($a['sr'] ?? bagi($a['so'], $a['sc']))) . "\n"
       . 'Omset CPAS Meta: ' . rp($a['mo']) . ' · ROAS ' . rs(bagi($a['mo'], $a['mc'])) . "\n"
@@ -422,6 +432,7 @@ table.lap tr.ket-kosong td{font-size:12.5px!important;color:#64748b!important;fo
     <?php $romiW = function ($v) { if ($v === null) return '–'; $k = $v < 2.5 ? 'rw-m' : ($v < 3 ? 'rw-h' : 'rw-b'); return '<span class="rw ' . $k . '">' . rs($v) . '</span>'; }; ?>
     <tbody><?php foreach ($HARI_T as $r): $sh = ($r['sc'] || $r['so']); $mt = (bool)$r['mc']; $lewat = $r['t'] <= date('Y-m-d');
       $kos = function ($ok, $v) { return $ok ? $v : '<span class="kosong">—</span>'; }; ?>
+    <?php if (isset($gbSet[$r['t']])): /* [gerbang 28 Nov] tanggal gagal cek → tim tidak melihat angkanya */ ?><tr><td title="<?= e($label($r['t'])) ?>"><?= e($pendek($r['t'])) ?></td><td colspan="15" style="color:#94a3b8;font-weight:600;text-align:left">⏳ sedang dicek — angka ditahan sampai lolos pengecekan</td></tr><?php continue; endif; ?>
     <tr class="<?= !$sh && !$mt ? 'baris-kosong' : '' ?>">
       <td title="<?= e($label($r['t'])) ?>"><?= e($pendek($r['t'])) ?><?= ($mt && !$sh && $lewat) ? ' <span class="lenc-w">Shopee belum diisi</span>' : '' ?></td>
       <td><?= $kos($sh, rp($r['sc'])) ?></td><td><?= $kos($sh, ps(bagi($r['sc'], $r['ca']))) ?></td><td><?= $kos($sh, rp($r['so'])) ?></td><td><?= $kos($sh, an($r['sp'])) ?></td><td><?= $kos($sh, rp(bagi($r['sc'], $r['sp']))) ?></td><td><?= $kos($sh, rs($r['sr'] ?? bagi($r['so'], $r['sc']))) ?></td>
@@ -430,7 +441,8 @@ table.lap tr.ket-kosong td{font-size:12.5px!important;color:#64748b!important;fo
     </tr><?php endforeach; ?>
     <?php if ($sembunyi): $s1 = (int)date('j', strtotime($sembunyi[0]['t'])); $s2 = (int)date('j', strtotime($sembunyi[count($sembunyi) - 1]['t'])); ?>
     <tr class="ket-kosong"><td colspan="16"><?= $s1 === $s2 ? $s1 : $s1 . '–' . $s2 ?> <?= e(substr($NB[$bl], 0, 3)) ?> belum ada data</td></tr><?php endif; ?></tbody>
-    <?php if ($isi): ?><tfoot><tr><td title="<?= e($NB[$bl] . ' ' . $th) ?>">Total <?= e(substr($NB[$bl], 0, 3) . ' ' . $th) ?></td><td><?= rp($TOT['sc']) ?></td><td><?= ps(bagi($TOT['sc'], $TOT['ca'])) ?></td><td><?= rp($TOT['so']) ?></td><td><?= an($TOT['sp']) ?></td><td><?= rp(bagi($TOT['sc'], $TOT['sp'])) ?></td><td><?= rs($avgS) ?></td>
+    <?php if ($isi && $gbSet): ?><tfoot><tr><td>Total <?= e(substr($NB[$bl], 0, 3) . ' ' . $th) ?></td><td colspan="15" style="color:#94a3b8;text-align:left">⏳ sedang dicek</td></tr></tfoot>
+    <?php elseif ($isi): ?><tfoot><tr><td title="<?= e($NB[$bl] . ' ' . $th) ?>">Total <?= e(substr($NB[$bl], 0, 3) . ' ' . $th) ?></td><td><?= rp($TOT['sc']) ?></td><td><?= ps(bagi($TOT['sc'], $TOT['ca'])) ?></td><td><?= rp($TOT['so']) ?></td><td><?= an($TOT['sp']) ?></td><td><?= rp(bagi($TOT['sc'], $TOT['sp'])) ?></td><td><?= rs($avgS) ?></td>
       <td><?= rp($TOT['mc']) ?></td><td><?= rp($TOT['mo']) ?></td><td><?= an($TOT['mp']) ?></td><td><?= rp(bagi($TOT['mc'], $TOT['mp'])) ?></td><td><?= rs($avgM) ?></td><td><?= an($TOT['ma']) ?></td>
       <td><?= rp($TOT['ca']) ?></td><td><?= rp(bagi($TOT['ca'], $TOT['sp'])) ?></td><td><?= rs($avgA) ?></td></tr></tfoot><?php endif; ?>
   </table></div>
