@@ -89,7 +89,10 @@ if ($action === 'status_akun') {
         if ($p && $p['status'] === 'selisih') { $catatan[] = "{$nama[$id]}: selisih setelah tarik ulang — {$p['catatan']}"; continue; }
         $ok++;
     }
-    out(['valid_sd' => $cek['valid_sd'] ?? null, 'cek_pagi' => isset($cek['waktu']) ? (new DateTime($cek['waktu']))->setTimezone(new DateTimeZone('Asia/Jakarta'))->format('d/m H:i') : null, 'ok' => $ok, 'total' => count($ids), 'catatan' => $catatan]);
+    // [gerbang 28 Nov, Mufti] akun yang gagal cek (selisih setelah tarik ulang) → angkanya ditahan dari tim untuk tanggal itu; alasan teknis hanya admin
+    require_once __DIR__ . '/gerbang_lib.php'; $adm = gb_admin();
+    out(['valid_sd' => $cek['valid_sd'] ?? null, 'cek_pagi' => isset($cek['waktu']) ? (new DateTime($cek['waktu']))->setTimezone(new DateTimeZone('Asia/Jakarta'))->format('d/m H:i') : null, 'ok' => $ok, 'total' => count($ids),
+         'catatan' => $adm ? $catatan : [], 'admin' => $adm, 'tahan' => (object) gb_akun_tahan(), 'perlu_dicek' => $adm ? GB_PERLU_DICEK : '']);
 }
 
 /* ---------- [validasi-total 30 Okt] kotak "Status Data": hasil Validasi Harian Total (ERP & ads), rincian hanya untuk Iklan ---------- */
@@ -111,7 +114,9 @@ if ($action === 'status_total') {
         $x = $v['bagian'][$k] ?? null; if (!$x) continue;
         $b[$k] = ['nama' => $x['nama'], 'status' => $x['status'], 'teks' => $x['teks'], 'valid_sd' => $x['valid_sd'] ?? null, 'selisih' => (int) ($x['selisih'] ?? 0),
                   'rincian' => $k === 'iklan' ? array_slice($x['rincian'] ?? [], 0, 15) : [], 'catatan' => $k === 'iklan' ? array_values(array_filter($x['catatan'] ?? [])) : []]; }
-    out(['dibuat' => $v['dibuat'] ?? null, 'bagian' => $b]);
+    require_once __DIR__ . '/gerbang_lib.php'; $adm = gb_admin();   // [gerbang 28 Nov] tim: hanya ✅ / ⏳ sedang dicek, tanpa rincian teknis
+    if (!$adm) foreach ($b as $k => $x) $b[$k] = ['nama' => $x['nama'], 'status' => $x['status'] === 'ok' ? 'ok' : 'warn', 'teks' => $x['status'] === 'ok' ? 'cocok dengan sumber' : 'sedang dicek', 'valid_sd' => $x['valid_sd'], 'selisih' => 0, 'rincian' => [], 'catatan' => []];
+    out(['dibuat' => $v['dibuat'] ?? null, 'bagian' => $b, 'admin' => $adm]);
 }
 
 /* ---------- 1. GET ke Meta Graph API ---------- */

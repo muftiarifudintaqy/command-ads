@@ -134,6 +134,8 @@ $belum = array_values(array_filter($semuaBaris, function ($a) use ($tk) { return
 $nBelum = count(array_filter($semuaBaris, function ($a) { return in_array($a['kreator']['sumber'], ['belum', 'ambigu'], true); }));
 $winPlus = $total['kat']['WINNING'] + $total['kat']['TOP WINNING'];
 $val = kr_validasi($db, $dari, $sampai, $merek);
+require_once __DIR__ . '/gerbang_lib.php';   // [gerbang 28 Nov, Mufti] ❌ selisih nyata (setelah tarik ulang) → angka kreator tidak tampil ke tim; rincian validasi hanya admin
+$gbAdm = $UJI ? getenv('GB_ADMIN') === '1' : gb_admin(); $gbTahan = !$gbAdm && ($val['status'] ?? '') === 'merah';
 $jamTarik = kr_jam_tarik($db);
 $minta = kr_minta_ulang($val, (string)($user ?? 'halaman'));   // [26 Nov] beda/⏳ dengan snapshot > 15 menit → tarik ulang di latar
 $ulang = json_decode((string)@file_get_contents(KR_ULANG), true) ?: null;
@@ -149,6 +151,7 @@ $sebab = function (array $b) use ($pindah, $kemarin) {
         : 'purchase/omset level iklan ≠ level akun (atribusi Meta)';
     return implode(' · ', $o);
 };
+if (($G['export'] ?? '') === 'xlsx' && $gbTahan) { header('Content-Type: text/plain; charset=utf-8'); echo "Sedang dicek — angka konten per kreator periode ini ditahan sampai lolos pengecekan. Excel bisa diunduh setelah cocok dengan Ads Manager."; exit; }   // [gerbang 28 Nov]
 if (($G['export'] ?? '') === 'xlsx') { require __DIR__ . '/kreator_xlsx.php'; exit; }
 ?><!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -277,6 +280,7 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
 </div>
 
 <?php if ($hal === 'rekap'): ?>
+<?php if ($gbTahan): ?><div class="kartu" style="background:#f1f5f9;color:#475569">⏳ <b>Sedang dicek</b> — angka konten per kreator periode ini ditahan sampai lolos pengecekan; tampil lagi otomatis setelah cocok dengan Ads Manager.</div><?php else: ?>
 <div class="ring">
   <a href="#daftar" class="jml-kartu" data-k="" data-c=""><span>Konten</span><b><?= number_format($total['jml'], 0, ',', '.') ?></b></a>
   <div><span>Spent</span><b><?= rp($total['spend']) ?></b></div>
@@ -284,6 +288,7 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
   <div><span>ROAS</span><b><?= $roasTxt($total['spend'], $total['omset']) ?></b></div>
   <a href="#daftar" class="win jml-kartu" data-k="" data-c="WINNING|TOP WINNING"><span>Winning + Top Winning</span><b><?= $winPlus ?></b></a>
 </div>
+<?php endif; ?>
 
 <?php /* validasi: total semua iklan (dasar klasifikasi) = total level akun Meta (Ads Manager) */ $v = $val; $GERAK = 'data Meta masih bergerak, dicek ulang otomatis';
   $ik = function ($t) use ($GERAK) { $st = $t['status'] ?? ($t['ok'] ? 'ok' : 'merah');
@@ -292,6 +297,7 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
   $sel = function (float $a, float $b, bool $rp = true, string $st = 'merah') { $d = $a - $b; return round($d) == 0 ? '' : ' <span class="' . ($st === 'gerak' ? 'gerak' : 'no') . '">(' . ($d > 0 ? '+' : '−') . ($rp ? rp(abs($d)) : number_format(abs($d), 0, ',', '.')) . ')</span>'; };
   $vIkon = ['ok' => '✅', 'gerak' => '⏳', 'merah' => '❌'][$v['status']] ?? '❌'; ?>
 <style>.gerak{color:#6b7280}.pil.st-gerak{background:#f3f4f6;border-color:#d1d5db;color:#4b5563}tr.st-gerak td{color:#6b7280;background:#f9fafb}.val-status{font-size:12.5px;margin:6px 0 0;color:#6b7280}</style>
+<?php if (!$gbAdm): /* [gerbang 28 Nov] tim: status singkat tanpa rincian teknis */ ?><div class="kartu" id="validasi"><p class="val-status" style="margin:0"><?= $v['status'] === 'ok' ? '✅ Angka sudah dicocokkan ke Ads Manager' : '⏳ Sedang dicek' . ($v['status'] === 'gerak' ? ' — angka hari ini/kemarin masih sementara' : '') ?> <span class="ket">· data ditarik <?= $jamTarik ? e(date('d/m H:i', strtotime($jamTarik))) : '-' ?></span></p></div><?php else: ?>
 <div class="kartu" id="validasi">
   <h2><?= $vIkon ?> Validasi: total semua kreator = total Ads Manager (level akun) <span class="ket" style="font-weight:400">· data ditarik <?= $jamTarik ? e(date('d/m H:i', strtotime($jamTarik))) : '-' ?></span></h2>
   <p class="val-status"><?php if ($v['status'] === 'gerak'): ?>⏳ <?= count($v['gerak']) ?> akun × tanggal (hari ini/kemarin): <?= e($GERAK) ?>.<?php elseif ($v['status'] === 'merah'): ?><span class="no">❌ <?= count($v['merah']) ?> akun × tanggal tetap beda setelah tarik ulang otomatis — dilaporkan otomatis ke Mufti (WA).</span><?php else: ?>Level iklan &amp; level akun dari putaran tarik yang sama (snapshot), semua sama.<?php endif; ?>
@@ -322,7 +328,9 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
   <?php endif; ?>
   </details>
 </div>
+<?php endif; ?>
 
+<?php if (!$gbTahan): /* [gerbang 28 Nov] gagal cek → rekap, pencarian & daftar konten tidak dikirim ke tim */ ?>
 <div class="kartu">
   <h2>Rekap per kreator</h2>
   <div class="tabel"><table>
@@ -395,6 +403,7 @@ a.jml.nol{background:#f1f5f9!important;color:#cbd5e1;pointer-events:none}
     <?php endforeach; ?>
     </tbody></table></div>
 </div>
+<?php endif; /* [gerbang 28 Nov] */ ?>
 
 <div class="kartu" id="kode">
   <h2>Kode kreator</h2>

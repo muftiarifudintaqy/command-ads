@@ -437,15 +437,29 @@ async function siapkanHarian(ents) {
 const perluHarian = e => !!e?.acc?.ringkas && ((e.level === "ad" ? [e] : adsIn(e)).some(a => !a.hariPenuh) || (e.level === "campaign" && !e.hariPenuh));
 // [status-akun 29 Okt] kotak status di atas dari cek pagi 06:00 (Meta = tersimpan = sheet = ERP) + status token terkini
 let VALID_SD = null;   // [mode-ketat 20 Nov, Mufti] data iklan sudah dicocokkan ke Meta (selisih 0) s/d tanggal ini
+// [gerbang 28 Nov, Mufti] GERBANG VALID: akun yang GAGAL cek pagi (selisih setelah tarik ulang) → angkanya tidak tampil ke tim ("sedang dicek") untuk periode
+// yang memuat tanggal itu; alasan teknis hanya admin (admin@montera.id). Angka yang belum dicek (hari ini/kemarin) tetap tampil abu-abu "sedang dicek".
+let GB_ADMIN = false, GB_TAHAN = {};
+const gbTahanAkun = id => !GB_ADMIN && !!GB_TAHAN[id] && S.from <= GB_TAHAN[id] && GB_TAHAN[id] <= S.to;
+const gbTahanScope = accs => (accs || ACCOUNTS).some(a => gbTahanAkun(a.id));
+const GB_TEKS = "Sedang dicek — angka ditahan sampai lolos pengecekan";
+const gbSel = n => Array.from({ length: n }, () => `<td class="num gb-tahan" title="${GB_TEKS}">sedang dicek</td>`).join("");
+function gbMask() {   // tampilan selain tabel utama: kalau cakupan memuat akun yang ditahan → semua angka disamarkan
+  if (GB_ADMIN || !Object.keys(GB_TAHAN).length) return;
+  if (!gbTahanScope(scopedAccounts())) return;
+  document.querySelectorAll("#tfoot td.num" + (S.view === "all" ? "" : ", #tbody td.num")).forEach(td => { td.className = "num gb-tahan"; td.title = GB_TEKS; td.textContent = "sedang dicek"; });
+}
 async function muatStatusAkun() {
   try {
     const j = await api("status_akun", {}); const el = $("#statusAkun"); if (!el || !j || j.error) return;
     const tgl = j.valid_sd ? new Date(j.valid_sd + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short" }) : "—";
-    VALID_SD = j.valid_sd || null; try { renderHeader(); } catch (x) { }
+    VALID_SD = j.valid_sd || null; GB_ADMIN = !!j.admin; const tahanLama = JSON.stringify(GB_TAHAN); GB_TAHAN = j.tahan || {};
+    try { renderHeader(); if (JSON.stringify(GB_TAHAN) !== tahanLama && S.lastSync) { renderAccounts(); renderFunnels(); renderQSummary(); renderTable(); } } catch (x) { }
     const ok = j.ok === j.total;
     el.className = "status-akun " + (ok ? "ok" : "cek");
     el.textContent = `Valid s/d ${tgl} · ${j.ok}/${j.total} akun OK`;
-    el.title = (j.cek_pagi ? `Cek pagi ${j.cek_pagi}: Meta = data tersimpan = sheet = ERP` : "Cek pagi belum jalan") + (j.catatan?.length ? "\n" + j.catatan.join("\n") : "");
+    el.title = GB_ADMIN ? (j.cek_pagi ? `Cek pagi ${j.cek_pagi}: Meta = data tersimpan = sheet = ERP` : "Cek pagi belum jalan") + (j.catatan?.length ? "\n" + j.catatan.join("\n") : "")
+      : (ok ? "Angka sudah dicocokkan ke Meta" : "Sebagian akun sedang dicek");   // [gerbang 28 Nov] tim tanpa alasan teknis
   } catch (e) { /* kotak status tidak boleh mengganggu halaman */ }
 }
 // [validasi-total 30 Okt] kotak "Status Data": bagian ✅/⚠️ (ERP & ads = sumber asli); klik = rincian (detail baris hanya Iklan)
@@ -455,7 +469,7 @@ async function muatStatusTotal() {
   const el = $("#statusTotal"); if (!el) return;
   let j = null; try { j = await api("status_total", {}); } catch (e) { /* tetap tampilkan peringatan dashboard */ }
   try {
-    const ik = { ok: "✅", warn: "⚠️", err: "⚠️" }, B = j && !j.error && j.bagian ? Object.values(j.bagian) : [];
+    const ik = { ok: "✅", warn: j?.admin ? "⚠️" : "⏳", err: "⚠️" }, B = j && !j.error && j.bagian ? Object.values(j.bagian) : [];   // [gerbang 28 Nov] tim: ⏳ sedang dicek
     const tg = d => d ? new Date(d + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short" }) : "belum valid";
     const ex = document.getElementById("stExtra"), extra = ex ? [...ex.content.children] : [];
     const n = B.filter(b => b.status !== "ok").length + extra.filter(x => !x.classList.contains("ok")).length;
@@ -466,7 +480,7 @@ async function muatStatusTotal() {
       ${B.map(b => `<div class="st-baris st-${b.status === "err" ? "warn" : b.status}"><span>${ik[b.status]}</span><b>${esc(b.nama)}</b><span>${esc(b.teks)}${b.selisih ? ` · <b>${b.selisih} selisih</b>` : ""}</span><small>${b.valid_sd ? "valid s/d " + tg(b.valid_sd) : "belum valid"}</small></div>
         ${b.rincian.length ? `<table class="st-tabel">${b.rincian.map(r => `<tr><td>${esc(r.id)}</td><td>${esc(r.toko)}</td><td>${esc(String(r.erp))}</td><td>${esc(String(r.sumber))}</td><td>${esc(r.penyebab)}</td></tr>`).join("")}</table>` : ""}
         ${b.catatan.length ? `<ul class="st-cat">${b.catatan.map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}`).join("")}
-      <div class="st-kaki">Rincian semua bagian: dashboard ERP → Status Data.</div></div>`;
+      <div class="st-kaki">${j?.admin ? "Rincian semua bagian: dashboard ERP → Status Data." : "⏳ = sedang dicek otomatis; angka tampil lagi setelah lolos pengecekan."}</div></div>`;
     const box = el.querySelector(".st-extra"); if (box) extra.forEach(x => box.appendChild(x.cloneNode(true)));
     el.querySelector(".st-tombol").onclick = () => { const p = el.querySelector(".st-panel"); p.hidden = !p.hidden; };
   } catch (e) { /* kotak status tidak boleh mengganggu halaman */ }
@@ -884,8 +898,10 @@ function renderHeader() {
   // [mode-ketat 20 Nov, Mufti] angka ⏳ belum valid (periode melewati tanggal yang sudah dicocokkan ke Meta) tampil abu-abu + alasan
   const belumValid = !VALID_SD || S.to > VALID_SD;
   document.body.classList.toggle("angka-belum", belumValid);
-  if (belumValid) $("#periodRange").textContent += VALID_SD ? ` · ⏳ belum valid: data setelah ${new Date(VALID_SD + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short" })} belum dicocokkan ke Meta (abu-abu)` : " · ⏳ belum valid: status validasi belum terbaca";
+  if (belumValid && !GB_ADMIN) $("#periodRange").textContent += " · ⏳ sedang dicek (angka abu-abu masih sementara)";   // [gerbang 28 Nov] tim tanpa istilah teknis
+  else if (belumValid) $("#periodRange").textContent += VALID_SD ? ` · ⏳ belum valid: data setelah ${new Date(VALID_SD + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short" })} belum dicocokkan ke Meta (abu-abu)` : " · ⏳ belum valid: status validasi belum terbaca";
   else $("#periodRange").textContent += " · ✅ valid (sudah dicocokkan ke Meta)";
+  if (gbTahanScope()) $("#periodRange").textContent += GB_ADMIN ? "" : " · sebagian akun sedang dicek";
   const kills = ADS.filter(a => isOn(a) && pfOk(a.acc) && AI.get(a.id)?.v === "kill").length;
   $("#railBadge").textContent = kills; $("#railBadge").hidden = !kills;
 }
@@ -897,16 +913,18 @@ function accNote(a) {
   const jam = a.localAt ? (tglWIB(a.localAt) === tglWIB(new Date()) ? hhmm(a.localAt) : a.localAt.toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: WIB }) + " " + hhmm(a.localAt)) : (S.lastSync ? hhmm(S.lastSync) : "");
   const sementara = !VALID_SD || S.to > VALID_SD;
   return [luar ? `<b>☐ Tidak dicentang</b> — tidak ikut Total` : "", S.acc === a.id && !luar ? `<b>Sedang dibuka</b> (bingkai biru)` : "",
-    sementara ? `⏳ Angka sementara${jam ? ` · data terakhir ${jam}` : ""} — belum dicocokkan ke Meta` : (jam ? `✅ Valid · data terakhir ${jam}` : "")].filter(Boolean).join("<br>");
+    gbTahanAkun(a.id) ? `⏳ Sedang dicek` : sementara ? `⏳ ${GB_ADMIN ? "Angka sementara" : "Sedang dicek (angka sementara)"}${jam ? ` · data terakhir ${jam}` : ""}${GB_ADMIN ? " — belum dicocokkan ke Meta" : ""}` : (jam ? `✅ Valid · data terakhir ${jam}` : ""),
+    GB_ADMIN && GB_TAHAN[a.id] && S.from <= GB_TAHAN[a.id] && GB_TAHAN[a.id] <= S.to ? `<b style="color:#b91c1c">❌ Gagal cek ${GB_TAHAN[a.id].split("-").reverse().join("/")} (tim melihat "sedang dicek")</b>` : ""].filter(Boolean).join("<br>");
 }
 function accCard(sum, sub, m, extra, sel, attr, live, err, warn, catatan, luar) {
   const id = sum ? "" : (attr.match(/data-acc="([^"]*)"/) || [])[1];
   const picked = id && S.multi.has(id);
   const pick = sum || err ? "" : `<span class="acc-pick ${picked ? "on" : ""}" role="checkbox" aria-checked="${picked}" tabindex="0" data-pick="${id}" title="${picked ? "Dicentang: akun ini ikut digabung ke kartu Total. Klik untuk melepas." : "Kosong = tidak dicentang. Centang untuk menggabungkan beberapa akun ke kartu Total (klik nama kartu = buka 1 akun saja)."}">${picked ? "✓" : ""}</span>`;
   const badge = warn?.jenis === "akses" ? `<span class="acc-warn" title="${esc(warn.pesan || "")}">⚠ akses perlu dicek</span>` : "";
+  const gbT = !err && (sum ? gbTahanScope(S.multi.size ? ACCOUNTS.filter(a => S.multi.has(a.id)) : accsInFilter()) : gbTahanAkun(id));   // [gerbang 28 Nov]
   return `<button class="acc ${sel || picked ? "sel" : ""} ${err || badge ? "warnc" : ""} ${luar ? "luar" : ""}" ${attr}${luar ? ` title="Tidak dicentang — angka akun ini tidak ikut kartu Total"` : sel && !sum ? ` title="Sedang dibuka (bingkai biru): tabel di bawah hanya akun ini"` : ""}>
     <div class="acc-h">${pick}${sum ? `<span class="plogo all">Σ</span>` : LOGO}<div><b>${esc(sub[0])}</b><small>${esc(sub[1])}</small></div>${live != null ? `<i class="ddot ${live ? "on" : "off"}" title="${live} iklan aktif"></i>` : ""}</div>
-    ${badge}${err ? `<p class="acc-wp">${esc(err)}${warn?.pesan ? `<br><small>${esc(warn.pesan)}</small>` : ""}</p>` : `<div class="acc-m">
+    ${badge}${err ? `<p class="acc-wp">${esc(err)}${warn?.pesan ? `<br><small>${esc(warn.pesan)}</small>` : ""}</p>` : gbT ? `<p class="acc-wp gb-tahan">⏳ ${GB_TEKS}</p>` : `<div class="acc-m">
       <div><small>Amount spent</small><b>${rp(m.spend)}</b></div>
       <div><small>Conversion value</small><b>${rp(m.value)}</b></div>
       <div><small>Purchase ROAS</small><b class="${!m.spend ? "" : m.roas >= TARGET.roas ? "good" : "bad"}">${m.purch ? f2(m.roas) : "—"}</b></div>
@@ -993,6 +1011,12 @@ function renderFunnels() {
         <div class="fn-m"><div><small>Spend</small><b>${rpS(m.spend)}</b></div><div><small>Value</small><b>${rpS(m.value)}</b></div><div><small>ROAS</small><b class="${!m.purch ? "" : m.roas >= TARGET.roas ? "good" : "bad"}">${m.purch ? f2(m.roas) : "—"}</b></div><div><small>Purch.</small><b>${num(m.purch)}</b></div><div><small>CPA</small><b>${rpS(m.cpa)}</b></div><div><small>ATC</small><b>${num(m.atc)}</b></div></div>
         <div class="fn-bar"><i style="width:${share}%"></i></div></button>`;
     }).join("") + `</div>`;
+  if (gbTahanScope(QSET ? [...new Set(ADS.filter(a => scopeOk(a) && qOk(a)).map(a => a.acc))] : scopedAccounts())) {   // [gerbang 28 Nov] cakupan memuat akun gagal cek → angka funnel ditahan dari tim
+    const sm = $("#funnels .fn-h .muted"); if (sm) sm.textContent = `dari nama campaign · ⏳ sedang dicek · ${periodLabel()} · klik untuk filter`;
+    document.querySelectorAll("#funnels .fn-m").forEach(x => { x.innerHTML = `<div class="gb-tahan">⏳ sedang dicek</div>`; });
+    document.querySelectorAll("#funnels .fn-pct").forEach(x => { x.textContent = "–"; });
+    document.querySelectorAll("#funnels .fn-bar i").forEach(x => { x.style.width = "0"; });
+  }
 }
 
 function renderViews() {
@@ -1006,6 +1030,7 @@ function renderQSummary() {
   if (!S.q) { box.innerHTML = ""; return; }
   const ads = ADS.filter(a => scopeOk(a) && qOk(a)), m = sumM(ads.map(a => AM.get(a.id)));
   const accs = [...new Set(ads.map(a => a.acc))], cnt = k => ads.filter(a => AI.get(a.id).v === k).length;
+  if (gbTahanScope(accs)) { box.innerHTML = `<div class="qbox"><div class="qbox-h"><b>"${esc(S.q)}"</b> ditemukan di <b>${ads.length} iklan</b> · ${accs.length} akun</div><div class="qbox-m"><span class="gb-tahan">⏳ ${GB_TEKS}</span></div></div>`; return; }   // [gerbang 28 Nov]
   box.innerHTML = `<div class="qbox">
     <div class="qbox-h"><b>"${esc(S.q)}"</b> ditemukan di <b>${ads.length} iklan</b> · ${new Set(ads.map(a => a.camp.id)).size} campaign · ${accs.length} akun · <span class="muted">${periodLabel()} (${rangeText()})</span></div>
     <div class="qbox-m"><span>Amount spent <b>${rp(m.spend)}</b></span><span>Purchases <b>${num(m.purch)}</b></span><span>Conversion value <b>${rp(m.value)}</b></span><span>Purchase ROAS <b class="${m.roas >= TARGET.roas ? "good" : "bad"}">${m.purch ? f2(m.roas) : "—"}</b></span><span>Cost per purchase <b>${rp(m.cpa)}</b></span><span>Adds to cart <b>${num(m.atc)}</b></span><span>Iklan aktif <b>${ads.filter(isOn).length}</b></span></div>
@@ -1091,8 +1116,8 @@ function tambahBaris() {
 }
 function renderTable() {
   if (!S.lastSync || S.memuatPeriode) { if (!$("#tbody tr.skel")) { $("#thead").innerHTML = ""; $("#tbody").innerHTML = skeletonRows(8); $("#tfoot").innerHTML = ""; } return; }
-  if (S.view === "content") return renderContent();
-  if (S.view === "daily") return renderDaily();
+  if (S.view === "content") { renderContent(); return gbMask(); }   // [gerbang 28 Nov]
+  if (S.view === "daily") { renderDaily(); return gbMask(); }
   if (S.view === "check") return renderCheck();
   const rows = visibleRows(), allSel = rows.length && rows.every(e => S.sel.has(e.id));
   $("#thead").innerHTML = `<tr><th class="c-chk"><input type="checkbox" id="chkAll" ${allSel ? "checked" : ""} aria-label="Pilih semua"></th><th class="c-tog">Off / On</th>${COLS.map(c =>
@@ -1108,7 +1133,7 @@ function renderTable() {
       <td class="c-name"><div class="nm">${e.level === "ad" ? thumb(e) : ""}<div>${S.view === "winning" ? `<span class="rank">#${i + 1}</span>` : ""}<a data-open="${e.id}">${esc(e.name)}</a>${sub}</div></div></td>
       <td><span class="dl ${d.c}"><i></i>${d.t}</span></td>
       <td class="c-ai">${(() => { const c = clGet(e.id)?.data; return c ? `<span class="clv">${MLOGO} ${AI_NAME}</span>${badge(V[c.verdict] ? c.verdict : "watch")}<div class="why">${esc(c.summary || "")}</div>` : `${badge(ai.v)}<div class="why">${esc(ai.r[0])}</div>`; })()}</td>
-      <td class="num">${budgetCell(e)}</td>${mcells(m)}</tr>`;
+      <td class="num">${budgetCell(e)}</td>${gbTahanAkun(e.acc?.id) ? gbSel(MCOLS.length) : mcells(m)}</tr>`;   // [gerbang 28 Nov] akun gagal cek → tim "sedang dicek"
   };
   const awal = rows.slice(0, BARIS_AWAL), sisa = rows.slice(BARIS_AWAL);
   let i0 = BARIS_AWAL; tabelSisa = { list: sisa.map(e => e), html: e => barisHTML(e, i0++) };
@@ -1121,6 +1146,7 @@ function renderTable() {
   const accLevel = !QSET && S.view === "all";
   const t = accLevel ? sumM(scopedAccounts().filter(a => !a.err).map(accMetrics)) : sumM(rows.map(e => M.get(e.id)));
   $("#tfoot").innerHTML = `<tr><td class="c-chk"></td><td class="c-tog"></td><td class="c-name"><b>Results from ${rows.length} ${LVL[S.level][1]}</b><div class="sub">${accLevel ? "Total akun (sama dengan Ads Manager)" : "Jumlah baris"} · ${rangeText()}</div></td><td></td><td></td><td></td>${mfoot(t)}</tr>`;
+  gbMask();   // [gerbang 28 Nov] total ikut ditahan kalau cakupan memuat akun yang gagal cek
   renderSel();
 }
 
@@ -1705,7 +1731,8 @@ function buildSheet(XLSX, d, title) {
   }
   const kinds = d.kinds || d.head.map(() => "txt"), n = d.head.length;
   // [mode-ketat laporan 20 Nov, Mufti] status ✅/⏳ ikut di baris ke-2 setiap sheet Excel (aturan sama dengan periodRange)
-  const stV = (!VALID_SD || S.to > VALID_SD)
+  const stV = (!VALID_SD || S.to > VALID_SD) && !GB_ADMIN ? " · ⏳ SEDANG DICEK — angka sementara, bisa berubah"   // [gerbang 28 Nov] tim tanpa istilah teknis
+    : (!VALID_SD || S.to > VALID_SD)
     ? ` · ⏳ BELUM VALID: ${VALID_SD ? "data setelah " + VALID_SD.split("-").reverse().join("/") + " belum lolos cek akun Meta" : "status validasi belum terbaca"}`
     : ` · ✅ valid: cek akun Meta OK s/d ${VALID_SD.split("-").reverse().join("/")} (H-1 toleransi ≤ 0,1%)`;   // [21 Nov] dulu ditulis "selisih 0", padahal cek pagi bertoleransi
   const aoa = [[title], [(d.title || "") + stV], d.head, ...d.rows, ...(d.total ? [d.total] : [])];
@@ -1817,6 +1844,10 @@ async function doExport(target, btn, mode) {   // mode: "xlsx" (default) atau "g
   if (mode === "gsheet") {   // buka tab dulu (sebelum await) supaya tidak diblokir popup blocker
     win = window.open("", "_blank");
     if (win) win.document.write('<p style="font:16px system-ui;padding:24px;color:#4B2CC9">⏳ Montera Ads sedang membuat Google Sheet… (bisa 10–60 detik)</p>');
+  }
+  const gbAkun = Array.isArray(target) ? ACCOUNTS.filter(a => target.includes(a.id)) : target && target !== "all" && ACCOUNTS.some(a => a.id === target) ? ACCOUNTS.filter(a => a.id === target) : scopedAccounts();
+  if (!GB_ADMIN && gbTahanScope(gbAkun)) {   // [gerbang 28 Nov] cakupan memuat akun yang gagal cek → tim tidak menerima angkanya
+    if (win) win.close(); alert("⏳ Sebagian angka sedang dicek — Excel bisa diunduh setelah lolos pengecekan."); return;
   }
   if (btn) { btn.classList.add("busy"); if (btn.id === "btnExport" || btn.id === "btnSheets") btn.textContent = mode === "gsheet" ? "Membuat Google Sheet…" : "Menyiapkan Excel…"; }
   try {

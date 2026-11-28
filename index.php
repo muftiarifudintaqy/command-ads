@@ -294,6 +294,7 @@ $public = [
     <div class="validasi-terakhir <?= $vt['ok'] ? 'ok' : 'beda' ?>">Validasi terakhir <?= htmlspecialchars(date('d/m H:i', strtotime($vt['waktu']))) ?><?= !empty($vt['uji']) ? ' (uji)' : '' ?>: <b><?= htmlspecialchars(preg_replace('/^\[UJI\] /', '', $vt['ringkas'])) ?></b> · rentang <?= htmlspecialchars($vt['rentang']) ?> · selisih <?= (int)$vt['selisih'] ?>, gagal baca <?= (int)$vt['gagal'] ?></div>
 <?php endif; ?>
 <?php $stExtra .= ob_get_clean(); ?>
+<?php require_once __DIR__ . '/gerbang_lib.php'; if (!gb_admin()) $stExtra = '';   /* [gerbang 28 Nov] peringatan teknis "Perlu dicek" hanya untuk admin */ ?>
 <template id="stExtra"><?= $stExtra ?></template>
 
     <!-- AKUN (nyamping) -->

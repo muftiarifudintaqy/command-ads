@@ -1,0 +1,68 @@
+# ATURAN TETAP (Mufti, 27 Nov 2026) — berlaku SELAMANYA untuk semua halaman, laporan, dan fitur baru
+
+## Data & validasi
+1. Angka diambil dari sumber asli (Meta Graph/Ads API, TikTok, Shopee/TikTok Shop API, DB). Dilarang angka tebakan; yang tidak bisa diambil ditulis alasannya, bukan 0.
+2. Satu sumber data: angka yang sama harus identik di semua halaman, PDF, Excel, dan WA.
+3. Validasi sebelum terbit: jumlah = platform asli, caption/tanggal/akun cocok, tidak dobel (collab/repost dihitung 1x), label sendiri/collab & kerkun/no kerkun benar, video dihapus/privat dikeluarkan dari total.
+4. Gerbang valid: laporan/report yang belum lolos validasi ditahan; daftar barisnya + link dikirim WA ke Mufti saja.
+5. Views live di web (update berkala + jam "diperbarui"); PDF/Excel = snapshot dengan jam pengambilan data.
+6. Sumber angka ditandai: Insights resmi / Publik (collab) / Dibulatkan TikTok / Input manual (siapa & kapan).
+7. Data lama dari file tim selalu dicocokkan ulang ke platform; selisih ditampilkan di tab Perbandingan, bukan disembunyikan.
+8. Cek otomatis harian: selisih antar halaman, link mati, sinkron gagal > 24 jam → WA ke Mufti saja.
+
+## Tampilan & kerja
+9. Semua halaman: ikon/logo di header + favicon, responsive HP/tablet/laptop, ≤ 4 detik, filter baru berubah setelah klik "Terapkan" + tombol Reset.
+10. Tampilan tim bersih: banner teknis/kuota/error hanya untuk admin.
+11. Deploy: uji di DB/server uji dulu, backup + rollback, di luar jam ramai (packing/absen), jangan print token/password.
+12. Pelajaran yang sudah terjadi (jangan terulang) — setiap kasus baru DITAMBAHKAN ke daftar ini:
+    - baris performa tertukar di file tim (views/GMV dipasangkan ke video lain → selalu cocokkan per ID video ke platform);
+    - Lidya (clipper) masuk daftar CC (pilihan pembuat hanya anak konten; clipper hanya di bagian/file Clipper);
+    - label resi diskala ulang jadi patah-patah (label marketplace dipakai ukuran asli, tanpa dither/rasterize);
+    - notif "terlambat" terkirim sebelum jadwal khusus berlaku;
+    - scan packing nyasar ke satu orang;
+    - absen pulang terisi palsu;
+    - views IG salah metrik (27/11): post collab @roykios.official tampil 1,2 JT di app tapi web 605,3rb; @prepare_idn "semantep ini kita yakan?" 160rb di app tapi web 64,5rb.
+      Graph "views" = IG saja → yang benar `total_views` (IG + Facebook + audiens kolaborator, = angka grid/app); like/komen = `total_likes`/`total_comments`.
+      Apify videoPlayCount = angka publik IG saja (BUKAN angka app untuk collab/crosspost). Views IG = angka yang tampil di app, bukan view count lama.
+
+## Angka = yang dilihat tim di app (WAJIB, semua platform, selamanya)
+13. Setiap metrik (views, likes, komen, share, save) harus SAMA dengan angka yang tampil di app asli (grid/halaman post IG, TikTok, YouTube).
+14. Sebelum metrik/sumber baru dipakai: uji dulu ke angka app, minimal 5 sampel per platform/sumber (termasuk collab). Beda > 5% → jangan dipakai, WA ke Mufti.
+    Sumber baru atau API berubah → uji ulang otomatis.
+15. Views diperbarui otomatis selamanya (IG Graph tiap 3 jam, collab via Apify/ekstensi sesuai kuota, TikTok tiap 6 jam); PDF & Excel dibuat ulang tiap angka berubah, dengan jam "data per ...".
+16. Cek otomatis harian: 10 post acak dibandingkan dengan angka sumber/app; beda > 5% → perbaiki sendiri + WA ke Mufti saja.
+
+## Tampilan laporan untuk tim (WAJIB, semua laporan/halaman/PDF/Excel, semua brand & bulan)
+17. Tampilan tim hanya angka bersih. Label sumber/teknis ("Insights resmi", "via ekstensi", "dibulatkan", "input manual", dll) hanya di sheet Validasi / halaman admin.
+18. "Produk" hanya produk asli dari Master (Prepare: Lip Serum/Lipseed, Tone Up, Leafit, Collagen Mask, Eye Cream, Foot Spray, Nail Serum; Skinlyfe: Mouthspray, Bodycream, Underarm).
+    Jenis konten (Prepare News, Trend/Viral, V to L, dll) dipisah ke "Jenis konten", tidak boleh dicampur dengan produk.
+19. "CC" hanya nama CC dari Master. Kombinasi seperti "Junita, Collab Endorse" digabung ke CC-nya (collab dihitung ke CC yang pegang); Team Editor / Collab Talent / Collab Endorse masuk grup "Lainnya".
+20. Kolom kosong diisi otomatis dulu (caption/hashtag, PIC/Talent di Pendataan); sisanya "Belum diisi" di urutan PALING BAWAH, tidak boleh jadi peringkat teratas.
+21. Generator rekap bulanan (tgl 25) & "Buat ulang" wajib menjalankan aturan 17–20 sebelum terbit; dilanggar → rekap DITAHAN + WA ke Mufti.
+    Pelajaran 27/11: slide Per Produk berisi "Prepare News/Trend/Viral/V to L/Tanpa produk" & Per CC berisi "Junita, Collab Endorse / Team Editor / Tanpa nama CC", label sumber tampil di kartu Top 10.
+
+22. Promo hadiah (Free Masker dll): syarat (min. belanja, min. qty, produk utama, periode, hadiah) disimpan di PENGATURAN (ERP tabel promo_hadiah_aturan, halaman Menu Label → Aturan promo), tidak di kode.
+    Deteksi siapa yang dapat hadiah SELALU dari API marketplace (item hadiah Rp0 / is_gift → pesanan_hadiah), tidak dihitung sendiri. Label/scan/rekap: 1 pesanan = 1 masker.
+    Validasi syarat hanya melapor (WA Mufti), tidak mengubah pesanan.
+
+## Angka 0, angka tersalin & GERBANG VALID (WAJIB semua sistem: creator, ERP, ads; semua tabel, kartu, rekap, PDF, Excel, WA)
+23. 0 hanya kalau platform benar-benar bilang 0. Data tidak ada / tidak diukur = "–" + alasan, tidak masuk rata-rata/ER/total.
+    Tanda 0 palsu: views 0 tapi reach/likes > 0, HPP Rp0 karena belum diisi, kolom yang tidak diisi sumber.
+24. Cek angka sama persis berulang antar baris (tanda tersalin): verifikasi per ID ke sumber sebelum dipakai.
+25. GERBANG VALID: sebelum tampil ke tim/rekap/PDF/Excel/WA, data wajib lolos cek otomatis: cocok sumber ≤ 5% (sampel harian 10/platform), tidak ada 0 palsu,
+    tidak tersalin, tidak dobel, total antar halaman sama, tanggal/akun/caption/produk/CC sesuai Master. Gagal → tidak ditampilkan ke tim, masuk daftar
+    "Perlu dicek" admin + WA Mufti, perbaiki otomatis kalau bisa.
+26. Semua modul (pesanan & omzet, resi & rekap packing, stok & HPP, free masker & sample, absensi & jadwal, iklan Meta/CPAS & dashboard ads,
+    konten/kreator/clipper, rekap bulanan) punya cek otomatis vs sumber asli + masuk laporan harian 07:00 ke Mufti (/opt/montera-status/laporan-0700.php).
+    Pelajaran 27/11: Pendataan IG Prepare 82 foto 2023–2024 tampil views 0 (Meta tidak mengukur views foto lama, reach > 0) → sekarang "–";
+    likes 76 di 19 post 30/11/23 ternyata ASLI dari Meta (like_count & insights per media id sama-sama 76), bukan tersalin — tetap dicek per ID.
+27. Tampilan GERBANG (semua halaman tim, PDF, Excel, WA): tiap angka punya tingkat ✅ valid / ⏳ tunggu (belum dicek, angka sementara) / ❌ gagal (beda dengan sumber setelah ditarik ulang, 0 palsu seperti HPP kosong).
+    Tim: ❌ gagal → angka DISEMBUNYIKAN di server (bukan cuma CSS), tampil "⏳ sedang dicek"; ⏳ tunggu → angka abu-abu + "sedang dicek"; tanpa alasan teknis. Total/ringkasan yang memuat data gagal ikut ditahan; Excel ditahan.
+    Admin (ERP role developer/super_admin; ads login admin@montera.id) melihat angka + alasan + tautan "Perlu dicek" (erp.skinlyfe.id/validasi_data/kesehatan).
+    Satu logika: ERP application/models/Data_valid.php (tingkat, tahan(), untuk(), tanggal_gagal(), admin()); ads memakai gerbang_lib.php yang membaca model yang sama.
+    Halaman operasional (Menu Label/rekap packing, Stok Keluar, toggle iklan) hanya DITANDAI, tidak disembunyikan, supaya kerja harian tidak berhenti.
+    Pengecualian sadar: dashboard iklan ads (index.php/app.js) menyamarkan akun ❌ di browser (data per iklan tetap dikirim karena dipakai untuk on/off iklan); kartu ERP, Laba, CPAS, data.php, kreator.php ditahan di server.
+    Data yang ditahan masuk laporan 07:00 (bagian "Gerbang — ditahan dari tim").
+
+## Khusus Ads Command Center (ads.prepareofficial.com)
+- Angka harus SAMA dengan Ads Manager (Meta API); naming 1 produk per konten; uji tidak menarik Meta berulang (kuota & GET_LOCK berbagi dengan produksi).
