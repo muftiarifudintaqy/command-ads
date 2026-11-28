@@ -73,8 +73,15 @@ const PRODUCTS = (CFG.products && CFG.products.length ? CFG.products : [
   { label: "Mouth Spray", match: ["mouth spray", "mouthspray", "ms"] }
 ]).map(p => ({ label: p.label, brand: p.brand || "", keys: (p.match || []).map(k => " " + String(k).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " "),
   cap: (p.caption || []).map(k => " " + String(k).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " ") }));
-function productOfText(t) {
+function productOfText(t) {   // [segmen-kode 28 Nov] = produk_lib.php pl_teks: segmen naming yang seluruhnya kode 1 produk menang atas kata bebas
   if (!t) return "";
+  for (const seg of String(t).split(/\s+-\s+|\s*\|\s*/)) {
+    const s = seg.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); if (!s) continue;
+    const hit = new Set(); PRODUCTS.forEach(p => p.keys.forEach(k => { if (k.trim() === s) hit.add(p.label); }));
+    if (!hit.size) { let ok = true; for (const w of s.split(" ")) { let f = false; PRODUCTS.forEach(p => p.keys.forEach(k => { if (k.trim() === w) { hit.add(p.label); f = true; } })); if (!f) { ok = false; break; } } if (!ok) hit.clear(); }
+    if (hit.size === 1) return [...hit][0];
+    if (hit.size > 1) break;
+  }
   const x = " " + String(t).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " ";
   for (const p of PRODUCTS) if (p.keys.some(k => k.trim() && x.includes(k))) return p.label;
   return "";
@@ -82,7 +89,7 @@ function productOfText(t) {
 const PRODC = new Map();
 // [naming-produk 19 Nov, Mufti] PRODUK PER IKLAN: kode produk di nama CAMPAIGN → nama AD SET → nama IKLAN; tidak ketemu = "Belum diketahui".
 // TIDAK memakai produk mayoritas / spend terbesar / default akun / link (sama dengan produk_lib.php pl_produk di server).
-const PROD_BELUM = "Belum diketahui", PROD_KATALOG = "Katalog (multi produk)", PROD_UMUM = "Umum (multi produk)", PROD_KATALOG_SISA = "Katalog (produk tidak dirinci Meta)";
+const PROD_BELUM = "Belum ada kode produk", PROD_KATALOG = "Katalog (multi produk)", PROD_UMUM = "Umum (multi produk)", PROD_KATALOG_SISA = "Katalog (produk tidak dirinci Meta)";
 // [19 Nov, Mufti] jenis campaign (bukan produk): tanpa kode produk di ad set/iklan = "Umum (multi produk)" (= produk_lib.php PL_JENIS)
 const JENIS_CAMPAIGN = /(^|[^a-z0-9])(ofc|official|all|all app|lva|live ads|appweb|winning ads|int jawa|smt)([^a-z0-9]|$)/i;
 function productOf(ad) {   // produk 1 iklan ("" = belum diketahui); tanpa kode tapi adset promosi product set katalog = "Katalog (multi produk)"

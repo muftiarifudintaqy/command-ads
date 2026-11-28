@@ -8,7 +8,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/kreator_lib.php';   // kr_db, kr_konten, kr_konten_kunci
 
-const PL_BELUM = 'Belum diketahui';
+const PL_BELUM = 'Belum ada kode produk';   // [28 Nov, Mufti] dulu 'Belum diketahui'; TIDAK pernah default ke LS / produk akun
 const PL_KATALOG = 'Katalog (multi produk)';
 const PL_UMUM = 'Umum (multi produk)';
 const PL_KATALOG_SISA = 'Katalog (produk tidak dirinci Meta)';   // [19 Nov, Mufti] sisa iklan katalog yang tidak masuk breakdown produk Meta   // [19 Nov, Mufti] campaign JENIS (bukan produk) tanpa kode produk di ad set/iklan
@@ -24,13 +24,24 @@ function pl_daftar(?array $C = null): array {
     $C = $C ?? (require __DIR__ . (is_file(__DIR__ . '/config.php') ? '/config.php' : '/config.example.php'));
     $n = function ($k) { return ' ' . trim(preg_replace('/[^a-z0-9]+/', ' ', strtolower((string)$k))) . ' '; };
     $o = [];
-    foreach ($C['products'] ?? [] as $p) $o[] = ['label' => (string)$p['label'], 'brand' => (string)($p['brand'] ?? ''), 'keys' => array_values(array_filter(array_map($n, $p['match'] ?? []), 'trim'))];
+    foreach ($C['products'] ?? [] as $p) $o[] = ['label' => (string)$p['label'], 'brand' => (string)($p['brand'] ?? ''), 'keys' => array_values(array_filter(array_map($n, $p['match'] ?? []), 'trim')),
+        'cap' => array_values(array_filter(array_map($n, $p['caption'] ?? []), 'trim'))];   // cap = kata caption, HANYA untuk saran (tidak menentukan produk)
     return $c = $o;
 }
 
-/** = app.js productOfText */
+/** = app.js productOfText. [segmen-kode 28 Nov, Mufti] segmen naming (" - ") yang SELURUHNYA kode produk 1 produk (mis. "CM", "Eye Cream") menang atas
+ *  kata bebas di keterangan (mis. "… - CM - OFC - pembelian 1 produk lipserum" = CM, bukan LS karena LS urutan pertama). Segmen bundle (2 produk, mis.
+ *  "MS & TU") & nama tanpa segmen kode → aturan lama (kata pertama yang cocok menurut urutan config). Produk TIDAK pernah dari akun. */
 function pl_teks(?string $t, array $P): string {
     if ($t === null || $t === '') return '';
+    foreach (preg_split('/\s+-\s+|\s*\|\s*/', $t) as $seg) {
+        $s = trim(preg_replace('/[^a-z0-9]+/', ' ', strtolower($seg))); if ($s === '') continue;
+        $hit = [];
+        foreach ($P as $p) foreach ($p['keys'] as $k) if (trim($k) === $s) $hit[$p['label']] = 1;
+        if (!$hit) { $ok = true; foreach (explode(' ', $s) as $w) { $f = false; foreach ($P as $p) foreach ($p['keys'] as $k) if (trim($k) === $w) { $hit[$p['label']] = 1; $f = true; } if (!$f) { $ok = false; break; } } if (!$ok) $hit = []; }
+        if (count($hit) === 1) return (string)array_key_first($hit);
+        if (count($hit) > 1) break;
+    }
     $x = ' ' . trim(preg_replace('/[^a-z0-9]+/', ' ', strtolower($t))) . ' ';
     foreach ($P as $p) foreach ($p['keys'] as $k) if (strpos($x, $k) !== false) return $p['label'];
     return '';
@@ -126,10 +137,19 @@ function pl_cek(PDO $db, ?string $dari = null, ?string $sampai = null): array {
         $x['sp'] = ($x['sp'] ?? 0) + (float)$r['sp']; $x['pu'] = ($x['pu'] ?? 0) + (int)$r['pu']; $x['om'] = ($x['om'] ?? 0) + (float)$r['om'];
         $x['iklan'][] = ['ad_id' => $r['ad_id'], 'akun' => $r['akun'], 'campaign' => $r['campaign_name'], 'iklan' => $r['ad_name'], 'sp' => (float)$r['sp'], 'pu' => (int)$r['pu'], 'om' => (float)$r['om']];
         unset($x);
-        if ($prod === PL_BELUM) $belum[] = ['merek' => $r['merek'], 'akun' => $r['akun'], 'iklan' => $r['ad_name'], 'campaign' => $r['campaign_name'], 'adset' => $r['adset_name'], 'sp' => (float)$r['sp'], 'pu' => (int)$r['pu'], 'om' => (float)$r['om'], 'ad_id' => $r['ad_id']];
+        if ($prod === PL_BELUM) $belum[] = ['_k' => $k, 'merek' => $r['merek'], 'akun' => $r['akun'], 'iklan' => $r['ad_name'], 'campaign' => $r['campaign_name'], 'adset' => $r['adset_name'], 'sp' => (float)$r['sp'], 'pu' => (int)$r['pu'], 'om' => (float)$r['om'], 'ad_id' => $r['ad_id']];
         if (($c = pl_nomor_beda((string)$r['ad_name'], (string)$r['campaign_name'])) !== null)
             $nomor[] = ['merek' => $r['merek'], 'akun' => $r['akun'], 'iklan' => $r['ad_name'], 'campaign' => $r['campaign_name'], 'naming_campaign' => $c, 'sp' => (float)$r['sp'], 'pu' => (int)$r['pu'], 'ad_id' => $r['ad_id']];
     }
+    // [28 Nov, Mufti] SARAN (bukan penetapan) untuk iklan tanpa kode produk: naming konten sama dipakai iklan lain berkode produk, lalu kata caption produk di nama
+    foreach ($belum as &$x) {
+        $sar = array_values(array_diff(array_keys($g[$x['_k']]['produk'] ?? []), [PL_BELUM, PL_KATALOG, PL_UMUM, PL_KATALOG_SISA]));
+        $why = $sar ? 'naming sama dipakai iklan ' . implode('/', $sar) : '';
+        if (!$sar) { $t = ' ' . trim(preg_replace('/[^a-z0-9]+/', ' ', strtolower($x['campaign'] . ' ' . $x['adset'] . ' ' . $x['iklan']))) . ' ';
+            foreach ($P as $p) foreach ($p['cap'] ?? [] as $c) if (strpos($t, $c) !== false) { $sar[] = $p['label']; $why = 'kata "' . trim($c) . '" di nama'; break; } }
+        $x['saran'] = array_values(array_unique($sar)); $x['saran_dari'] = $why; unset($x['_k']);
+    }
+    unset($x);
     $campur = array_values(array_filter($g, function ($x) { return count(array_diff(array_keys($x['produk']), [PL_BELUM, PL_KATALOG, PL_UMUM, PL_KATALOG_SISA])) >= 2; }));
     usort($campur, function ($a, $b) { return array_sum(array_column($b['produk'], 'sp')) <=> array_sum(array_column($a['produk'], 'sp')); });
     usort($belum, function ($a, $b) { return $b['sp'] <=> $a['sp']; });

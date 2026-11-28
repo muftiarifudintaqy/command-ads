@@ -269,12 +269,12 @@ $public = [
         if (!empty($nc['n_campur']) || !empty($nc['n_belum']) || !empty($nc['n_nomor'])): ?>
     <div class="brand-warn" role="alert"><b>Cek naming &amp; produk iklan (60 hari terakhir, dicek <?= $ncJam ?>):</b>
       <?= (int)$nc['n_campur'] ?> naming dipakai di 2+ produk (sudah dipisah per produk di export, naming-nya sebaiknya dibedakan) ·
-      <?= (int)$nc['n_belum'] ?> iklan produk <b>Belum diketahui</b> (tidak ada kode produk di nama campaign/ad set/iklan) ·
+      <?= (int)$nc['n_belum'] ?> iklan <b>Belum ada kode produk</b> (tidak ada kode produk di nama campaign/ad set/iklan; tidak pernah dianggap LS) ·
       <?= (int)$nc['n_nomor'] ?> iklan perlu dicek naming (nomor di nama iklan ≠ nomor di nama campaign)
       <details style="margin-top:4px;font-size:12px"><summary style="cursor:pointer">rincian</summary>
         <?php if ($nc['campur']): ?><div style="margin-top:4px"><b>Naming 2+ produk:</b><?php foreach (array_slice($nc['campur'], 0, 30) as $g) echo '<br>' . $ncE(ucfirst($g['merek']) . ' · ' . $g['naming']) . ' → ' . implode(' | ', array_map(function ($p, $x) use ($ncRp, $ncE) { return $ncE($p) . ' ' . $ncRp($x['sp']) . ' · ' . (int)$x['pu'] . ' purchase · ' . $ncE(implode(', ', array_unique(array_column($x['iklan'], 'akun')))); }, array_keys($g['produk']), $g['produk'])); ?></div><?php endif; ?>
         <?php if ($nc['nomor']): ?><div style="margin-top:6px"><b>Perlu dicek naming (tidak diubah otomatis):</b><?php foreach (array_slice($nc['nomor'], 0, 30) as $x) echo '<br>' . $ncE($x['akun']) . ' · iklan "' . $ncE($x['iklan']) . '" di campaign "' . $ncE($x['campaign']) . '" · ' . $ncRp($x['sp']); ?></div><?php endif; ?>
-        <?php if ($nc['belum']): ?><div style="margin-top:6px"><b>Produk Belum diketahui (spend terbesar):</b><?php foreach (array_slice($nc['belum'], 0, 20) as $x) echo '<br>' . $ncE($x['akun']) . ' · ' . $ncE($x['iklan']) . ' · campaign "' . $ncE($x['campaign']) . '" · ' . $ncRp($x['sp']); ?><?= $nc['n_belum'] > 20 ? '<br>… +' . ($nc['n_belum'] - 20) . ' iklan' : '' ?></div><?php endif; ?>
+        <?php if ($nc['belum']): ?><div style="margin-top:6px"><b>Belum ada kode produk (spend terbesar) — tambahkan kode produk di naming:</b><?php foreach (array_slice($nc['belum'], 0, 20) as $x) echo '<br>' . $ncE($x['akun']) . ' · ' . $ncE($x['iklan']) . ' · campaign "' . $ncE($x['campaign']) . '" · ' . $ncRp($x['sp']) . (!empty($x['saran']) ? ' · <i>saran: ' . $ncE(implode(' / ', $x['saran'])) . ' (' . $ncE($x['saran_dari'] ?? '') . ')</i>' : ''); ?><?= $nc['n_belum'] > 20 ? '<br>… +' . ($nc['n_belum'] - 20) . ' iklan' : '' ?></div><?php endif; ?>
       </details></div>
 <?php   endif;
         $ncK = ['cek' => [], 'atribusi' => [], 'berjalan' => [], 'meta' => []]; foreach ($nc['akun'] ?? [] as $x) $ncK[$x['kategori'] ?? 'cek'][] = $x;
