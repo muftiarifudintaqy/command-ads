@@ -68,6 +68,8 @@
     (daftar admin + saran, tidak pernah default LS); campaign jenis OFC/ALL/LVA/APPWEB tanpa kode = "Umum (multi produk)"; adset product set = Katalog (dipecah dari breakdown Meta).
     Satu logika: montera-ads produk_lib.php pl_teks/pl_produk = app.js productOfText/productOf (uji kesamaan JS=PHP). Total per akun tetap = Meta; hanya pembagian per produk.
     Pelajaran 28/11: "6 NOV - BOFU LVA - CM - OFC - pembelian 1 produk lipserum" (1129, Rp637.583) masuk LS karena LS urutan pertama config → sekarang CM.
+    Bundle naming (1 segmen berisi 2+ kode, mis. "MS & TU", "LS+TP"): spend/omset/purchase dibagi RATA per produk (ERP tidak punya aturan proporsi harga untuk omzet bundle;
+    bundle ERP = SKU sendiri), tampil di Excel Naming/Fix/Winning content sebagai beberapa baris "<produk> (bundle)"; total per naming & per akun tetap sama.
 
 ## Khusus Ads Command Center (ads.prepareofficial.com)
 - Angka harus SAMA dengan Ads Manager (Meta API); naming 1 produk per konten; uji tidak menarik Meta berulang (kuota & GET_LOCK berbagi dengan produksi).

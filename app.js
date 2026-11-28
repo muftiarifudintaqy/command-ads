@@ -73,6 +73,9 @@ const PRODUCTS = (CFG.products && CFG.products.length ? CFG.products : [
   { label: "Mouth Spray", match: ["mouth spray", "mouthspray", "ms"] }
 ]).map(p => ({ label: p.label, brand: p.brand || "", keys: (p.match || []).map(k => " " + String(k).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " "),
   cap: (p.caption || []).map(k => " " + String(k).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " ") }));
+// [bundle 28 Nov, Mufti] segmen naming 2+ kode produk ("MS & TU") = bundle: dibagi RATA per produk (ERP tidak punya aturan proporsi harga), ditandai "(bundle)"
+const BUNDLE_SFX = " (bundle)", bundleIsi = p => p && p.endsWith(BUNDLE_SFX) ? p.slice(0, -BUNDLE_SFX.length).split(" + ") : null;
+const prodTampil = x => x.prod + (x.bundle ? BUNDLE_SFX : "");
 function productOfText(t) {   // [segmen-kode 28 Nov] = produk_lib.php pl_teks: segmen naming yang seluruhnya kode 1 produk menang atas kata bebas
   if (!t) return "";
   for (const seg of String(t).split(/\s+-\s+|\s*\|\s*/)) {
@@ -80,7 +83,7 @@ function productOfText(t) {   // [segmen-kode 28 Nov] = produk_lib.php pl_teks: 
     const hit = new Set(); PRODUCTS.forEach(p => p.keys.forEach(k => { if (k.trim() === s) hit.add(p.label); }));
     if (!hit.size) { let ok = true; for (const w of s.split(" ")) { let f = false; PRODUCTS.forEach(p => p.keys.forEach(k => { if (k.trim() === w) { hit.add(p.label); f = true; } })); if (!f) { ok = false; break; } } if (!ok) hit.clear(); }
     if (hit.size === 1) return [...hit][0];
-    if (hit.size > 1) break;
+    if (hit.size > 1) return PRODUCTS.filter(p => hit.has(p.label)).map(p => p.label).join(" + ") + BUNDLE_SFX;   // [bundle 28 Nov] = produk_lib.php
   }
   const x = " " + String(t).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " ";
   for (const p of PRODUCTS) if (p.keys.some(k => k.trim() && x.includes(k))) return p.label;
@@ -102,6 +105,8 @@ const prodOfAd = ad => productOf(ad) || PROD_BELUM;
 // (spend/purchase/value dari breakdown, kolom lain menurut porsi spend; breakdown > total → diskalakan ke total)
 function potongIklan(a) {
   const full = AM.get(a.id) || derive(zero()), prod = prodOfAd(a);
+  const bi = bundleIsi(prod);
+  if (bi) return bi.map((p, i) => { const z = zero(); Object.keys(z).forEach(k => z[k] = (full[k] || 0) / bi.length); z.n = i === 0 ? 1 : 0; return { prod: p, m: derive(z), bundle: true }; });   // [bundle 28 Nov] bagi rata
   if (prod !== PROD_KATALOG || !a.pp?.length) return [{ prod, m: full }];
   const K = [["spend", 1], ["purch", 2], ["value", 3]], jml = { spend: 0, purch: 0, value: 0 };
   a.pp.forEach(x => K.forEach(([k, i]) => jml[k] += x[i]));
@@ -117,7 +122,7 @@ function potongIklan(a) {
   if (Math.abs(r.spend) >= 0.5 || Math.abs(r.purch) >= 0.5 || Math.abs(r.value) >= 0.5) { const k0 = out.get(PROD_KATALOG_SISA); if (k0) Object.keys(r).forEach(k => k0[k] += r[k]); else out.set(PROD_KATALOG_SISA, r); }   // sisa yang tidak dirinci Meta
   return [...out].map(([p, m], i) => { m.n = i === 0 ? 1 : 0; return { prod: p, m: derive(m) }; });
 }
-const productsOfEnt = e => [...new Set((e.level === "ad" ? [e] : adsIn(e)).flatMap(a => a.pp?.length && prodOfAd(a) === PROD_KATALOG ? [PROD_KATALOG_SISA, ...a.pp.map(x => x[0])] : [productOf(a)]).filter(Boolean))];
+const productsOfEnt = e => [...new Set((e.level === "ad" ? [e] : adsIn(e)).flatMap(a => a.pp?.length && prodOfAd(a) === PROD_KATALOG ? [PROD_KATALOG_SISA, ...a.pp.map(x => x[0])] : (bundleIsi(productOf(a)) || [productOf(a)])).filter(Boolean))];   // [bundle 28 Nov] bundle → produk-produknya
 const prodLabel = e => productsOfEnt(e).join(", ") || PROD_BELUM;
 const sameContent = (a, b) => a.ck === b.ck && productOf(a) === productOf(b);   // konten sama = nama iklan sama DAN produk sama
 
@@ -1609,9 +1614,9 @@ function namingGroups(ads, perAcc) {   // (naming + PRODUK) → iklan-iklannya. 
   const g = new Map();
   ads.forEach(a => {
     const label = namingOfEnt(a);
-    potongIklan(a).forEach(({ prod, m }) => {   // [katalog-produk] iklan katalog ber-breakdown ikut ke beberapa baris produk
-      const k = (perAcc ? a.acc.id + "|" : "") + label.toLowerCase().replace(/[\s_.]+/g, "") + "|" + prod;
-      if (!g.has(k)) g.set(k, { label, prod, acc: a.acc, list: [], ms: [] });
+    potongIklan(a).forEach(({ prod, m, bundle }) => {   // [katalog-produk] iklan katalog ber-breakdown ikut ke beberapa baris produk; [bundle 28 Nov] bundle dibagi rata
+      const k = (perAcc ? a.acc.id + "|" : "") + label.toLowerCase().replace(/[\s_.]+/g, "") + "|" + prod + (bundle ? "|bundle" : "");
+      if (!g.has(k)) g.set(k, { label, prod, bundle: !!bundle, acc: a.acc, list: [], ms: [] });
       const x = g.get(k); if (!x.list.includes(a)) x.list.push(a); x.ms.push(m);
     });
   });
@@ -1635,7 +1640,7 @@ function namingFix(ents, brand) {
     title: `Gabungan semua akun per naming · semua iklan dijumlah (sama dengan Ads Manager) · hanya naming yang ada purchase · ${groups.length} konten · naming sama dari akun berbeda dijumlah jadi 1 · dikelompokkan per produk`,
     head: ["Peringkat", "Naming", "Produk", "Jumlah akun", "Iklan yang jalan (ada spend)", "Campaign yang jalan", ...MCOLS.map(c => c.t), "Nama iklan asli"],
     kinds: ["int", "txt", "txt", "int", "int", "int", ...MCOLS.map(c => MKIND[c.k]), "txt"],
-    rows: groups.map(x => [rk.set(x.prod, (rk.get(x.prod) || 0) + 1).get(x.prod), x.label, x.prod, x.accs.length, x.run.length, x.camps.length, ...MCOLS.map(c => c.x(x.m)), namaAsli(x.list)]),
+    rows: groups.map(x => [rk.set(x.prod, (rk.get(x.prod) || 0) + 1).get(x.prod), x.label, prodTampil(x), x.accs.length, x.run.length, x.camps.length, ...MCOLS.map(c => c.x(x.m)), namaAsli(x.list)]),
     total: ["", "TOTAL", "", "", groups.reduce((t, x) => t + x.run.length, 0), groups.reduce((t, x) => t + x.camps.length, 0), ...MCOLS.map(c => c.x(sumM(groups.map(x => x.m)))), ""],
     dup: groups.map(x => x.accs.length > 1), dupCol: 1,
     raws: groups.map(x => x.m), sumCols: [4, 5], countCol: 1, countWord: "naming",
@@ -1656,7 +1661,7 @@ function namingSummary(ents) {
     title: `Summary per naming (nama konten iklan) · semua iklan dijumlah (sama dengan Ads Manager) · hanya naming yang ada purchase · ${groups.length} konten · B2/B3/SQ/Shopee/VATC/Copy digabung · sama untuk export Campaigns/Ad sets/Ads`,
     head: ["Peringkat", "Akun", "Naming", "Produk", "Iklan yang jalan (ada spend)", "Campaign yang jalan", ...MCOLS.map(c => c.t), "Campaign", "Nama iklan asli"],
     kinds: ["int", "txt", "txt", "txt", "int", "int", ...MCOLS.map(c => MKIND[c.k]), "txt", "txt"],
-    rows: groups.map(x => [rk.set(x.acc.id, (rk.get(x.acc.id) || 0) + 1).get(x.acc.id), x.acc.name, x.label, x.prod, x.run.length, x.camps.length, ...MCOLS.map(c => c.x(x.m)), [...new Set(x.list.map(a => a.camp))].map(c => c.name).join("  |  "), namaAsli(x.list)]),
+    rows: groups.map(x => [rk.set(x.acc.id, (rk.get(x.acc.id) || 0) + 1).get(x.acc.id), x.acc.name, x.label, prodTampil(x), x.run.length, x.camps.length, ...MCOLS.map(c => c.x(x.m)), [...new Set(x.list.map(a => a.camp))].map(c => c.name).join("  |  "), namaAsli(x.list)]),
     total: ["", "TOTAL", `${groups.length} naming`, "", groups.reduce((t, x) => t + x.run.length, 0), groups.reduce((t, x) => t + x.camps.length, 0), ...MCOLS.map(c => c.x(sumM(groups.map(x => x.m)))), "", ""],
     dup: groups.map(x => x.list.length > 1), dupCol: 2,
     raws: groups.map(x => x.m), sumCols: [4, 5], countCol: 2, countWord: "naming",
@@ -1676,10 +1681,10 @@ function exportData() {
     return { title: `Cek data · ${rangeText()}`, head: ["Akun", "ID", "Spend level akun", "Spend campaign Active+Paused", "Spend per iklan", "Purchases", "Conversion value"], kinds: ["txt", "txt", "rp", "rp", "rp", "int", "rp"], rows };
   }
   if (S.view === "content") {
-    const g = {}; ADS.filter(a => scopeOk(a) && qOk(a)).forEach(a => potongIklan(a).forEach(({ prod, m }) => { const x = (g[a.ck + "|" + prod] ||= { name: a.name, prod, ads: [], ms: [] }); x.ads.push(a); x.ms.push(m); }));   // [naming-produk] konten + produk (katalog dipecah)
+    const g = {}; ADS.filter(a => scopeOk(a) && qOk(a)).forEach(a => potongIklan(a).forEach(({ prod, m, bundle }) => { const x = (g[a.ck + "|" + prod + (bundle ? "|b" : "")] ||= { name: a.name, prod, bundle: !!bundle, ads: [], ms: [] }); x.ads.push(a); x.ms.push(m); }));   // [naming-produk] konten + produk (katalog & bundle dipecah)
     const list = Object.values(g).map(x => ({ ...x, m: sumM(x.ms) })).filter(x => x.m.spend > 0).sort((a, b) => winScore(b.m) - winScore(a.m));
     return { title: `Winning content · ${rangeText()}`, head: ["Konten", "Produk", "Jumlah akun", "Jumlah iklan", ...mh], kinds: ["txt", "txt", "int", "int", ...mk],
-      rows: list.map(x => [x.name, x.prod, new Set(x.ads.map(a => a.acc.id)).size, x.ads.length, ...mv(x.m)]), total: ["TOTAL", "", "", list.reduce((t, x) => t + x.ads.length, 0), ...mv(sumM(list.map(x => x.m)))] };
+      rows: list.map(x => [x.name, prodTampil(x), new Set(x.ads.map(a => a.acc.id)).size, x.ads.length, ...mv(x.m)]), total: ["TOTAL", "", "", list.reduce((t, x) => t + x.ads.length, 0), ...mv(sumM(list.map(x => x.m)))] };
   }
   const mOf = e => M.get(e.id);
   const ents = visibleRows().slice().sort((a, b) => {   // dikelompokkan: Naikkan budget → Potensi → Optimasi → Pantau → Matikan, di dalamnya yang paling winning dulu

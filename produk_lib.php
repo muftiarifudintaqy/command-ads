@@ -17,6 +17,10 @@ const PL_JENIS = '/(^|[^a-z0-9])(ofc|official|all|all app|lva|live ads|appweb|wi
 // akun-hari yang selisihnya dari Meta sendiri (dicek langsung ke API: level akun ≠ jumlah level iklan, termasuk DELETED/ARCHIVED) → abu, selesai
 const PL_SELISIH_META = [['Prepare Selow ID 1129', '2026-10-17']];   // [19 Nov, Mufti] tanpa kode produk tapi adset promosi product set katalog: tidak dipaksa 1 produk
 const PL_CEK = '/var/lib/montera-status/naming-cek.json';
+// [bundle 28 Nov, Mufti] segmen naming berisi 2+ kode produk (mis. "MS & TU") = BUNDLE: label "UA + Mouth Spray (bundle)", angka dibagi RATA per produk
+// (ERP tidak punya aturan bagi omzet bundle per proporsi harga — bundle ERP = produk/SKU sendiri), total tetap sama.
+const PL_BUNDLE = ' (bundle)';
+function pl_bundle_isi(string $prod): ?array { return substr($prod, -strlen(PL_BUNDLE)) === PL_BUNDLE ? explode(' + ', substr($prod, 0, -strlen(PL_BUNDLE))) : null; }
 
 /** daftar produk dari config.php (urutan = prioritas), kunci dinormalkan seperti app.js PRODUCTS */
 function pl_daftar(?array $C = null): array {
@@ -40,7 +44,7 @@ function pl_teks(?string $t, array $P): string {
         foreach ($P as $p) foreach ($p['keys'] as $k) if (trim($k) === $s) $hit[$p['label']] = 1;
         if (!$hit) { $ok = true; foreach (explode(' ', $s) as $w) { $f = false; foreach ($P as $p) foreach ($p['keys'] as $k) if (trim($k) === $w) { $hit[$p['label']] = 1; $f = true; } if (!$f) { $ok = false; break; } } if (!$ok) $hit = []; }
         if (count($hit) === 1) return (string)array_key_first($hit);
-        if (count($hit) > 1) break;
+        if (count($hit) > 1) { $urut = []; foreach ($P as $p) if (isset($hit[$p['label']])) $urut[] = $p['label']; return implode(' + ', $urut) . PL_BUNDLE; }   // [bundle 28 Nov]
     }
     $x = ' ' . trim(preg_replace('/[^a-z0-9]+/', ' ', strtolower($t))) . ' ';
     foreach ($P as $p) foreach ($p['keys'] as $k) if (strpos($x, $k) !== false) return $p['label'];

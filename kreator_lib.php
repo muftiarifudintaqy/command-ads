@@ -218,6 +218,19 @@ function kr_iklan(PDO $db, string $dari, string $sampai, string $merek = ''): ar
         }
         $o = $o2;
     }
+    // [bundle 28 Nov, Mufti] iklan bundle (naming "MS & TU") → dibagi rata per produk, ditandai 'bundle' (total tetap sama)
+    $o2 = [];
+    foreach ($o as $r) {
+        $isi = pl_bundle_isi((string)$r['produk']); if (!$isi) { $o2[] = $r; continue; }
+        $n = count($isi);
+        foreach ($isi as $prod) {
+            $y = $r; $y['produk'] = $prod; $y['bundle'] = $r['produk']; $y['pecahan'] = TRUE;
+            foreach (['spend', 'omset', 'purch', 'atc'] as $k) $y[$k] = $r[$k] / $n;
+            $y['roas'] = kr_roas($y['spend'], $y['omset']); $y['cpa'] = $y['purch'] > 0 ? $y['spend'] / $y['purch'] : null; $y['kategori'] = kr_kategori($y['spend'], $y['roas']);
+            $o2[] = $y;
+        }
+    }
+    $o = $o2;
     usort($o, function ($a, $b) { return $b['spend'] <=> $a['spend']; });
     return $o;
 }
