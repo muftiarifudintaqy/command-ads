@@ -63,13 +63,14 @@
     Halaman operasional (Menu Label/rekap packing, Stok Keluar, toggle iklan) hanya DITANDAI, tidak disembunyikan, supaya kerja harian tidak berhenti.
     Pengecualian sadar: dashboard iklan ads (index.php/app.js) menyamarkan akun ❌ di browser (data per iklan tetap dikirim karena dipakai untuk on/off iklan); kartu ERP, Laba, CPAS, data.php, kreator.php ditahan di server.
     Data yang ditahan masuk laporan 07:00 (bagian "Gerbang — ditahan dari tim").
-28. Produk iklan SELALU dari kode di naming (campaign → ad set → iklan), TIDAK PERNAH dari akun iklan (akun bisa berisi campuran produk, mis. Prepare Selow 1129: LS, CM, TP, OFC/LVA).
+28. Produk iklan SELALU dari kode di naming — KODE di nama IKLAN menang (iklan → ad set → campaign; tanpa kode sama sekali → kata bebas urutan sama, keputusan Mufti 28/11) — TIDAK PERNAH dari akun iklan (akun bisa berisi campuran produk, mis. Prepare Selow 1129: LS, CM, TP, OFC/LVA).
     Segmen naming yang seluruhnya kode 1 produk (" - CM - ") menang atas kata bebas di keterangan ("pembelian 1 produk lipserum"); tanpa kode = "Belum ada kode produk"
     (daftar admin + saran, tidak pernah default LS); campaign jenis OFC/ALL/LVA/APPWEB tanpa kode = "Umum (multi produk)"; adset product set = Katalog (dipecah dari breakdown Meta).
     Satu logika: montera-ads produk_lib.php pl_teks/pl_produk = app.js productOfText/productOf (uji kesamaan JS=PHP). Total per akun tetap = Meta; hanya pembagian per produk.
     Pelajaran 28/11: "6 NOV - BOFU LVA - CM - OFC - pembelian 1 produk lipserum" (1129, Rp637.583) masuk LS karena LS urutan pertama config → sekarang CM.
     Bundle naming (1 segmen berisi 2+ kode, mis. "MS & TU", "LS+TP"): spend/omset/purchase dibagi RATA per produk (ERP tidak punya aturan proporsi harga untuk omzet bundle;
     bundle ERP = SKU sendiri), tampil di Excel Naming/Fix/Winning content sebagai beberapa baris "<produk> (bundle)"; total per naming & per akun tetap sama.
+    Contoh: iklan "BC - 6.6 - B" di campaign "30 MEI - SHOPEE 6.6 - MS & TU" = Body Cream (bukan bundle); iklan "6.6 - image C" (tanpa kode) ikut bundle campaign.
 
 ## Khusus Ads Command Center (ads.prepareofficial.com)
 - Angka harus SAMA dengan Ads Manager (Meta API); naming 1 produk per konten; uji tidak menarik Meta berulang (kuota & GET_LOCK berbagi dengan produksi).

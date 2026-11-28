@@ -1,6 +1,6 @@
 <?php
 /* [naming-produk 19 Nov, Mufti] PRODUK PER IKLAN + kunci gabung NAMING + PRODUK (sama dengan app.js productOfAd / namingGroups).
-   Produk 1 iklan = kode/kata produk (config.php 'products' → match) di nama CAMPAIGN, lalu nama AD SET, lalu nama IKLAN.
+   Produk 1 iklan = KODE produk di nama IKLAN, lalu AD SET, lalu CAMPAIGN (28 Nov); tanpa kode → kata produk dengan urutan sama (config.php 'products' → match).
    Tidak ketemu → "Belum diketahui". TIDAK pernah memakai produk mayoritas / spend terbesar / default akun.
    pl_cek(): pengaman setelah sync (sync-insights.php) → /var/lib/montera-status/naming-cek.json → banner dashboard:
      kuning = naming dipakai 2+ produk / iklan produk "Belum diketahui" / nomor naming iklan ≠ nomor di nama campaign
@@ -37,6 +37,11 @@ function pl_daftar(?array $C = null): array {
  *  kata bebas di keterangan (mis. "… - CM - OFC - pembelian 1 produk lipserum" = CM, bukan LS karena LS urutan pertama). Segmen bundle (2 produk, mis.
  *  "MS & TU") & nama tanpa segmen kode → aturan lama (kata pertama yang cocok menurut urutan config). Produk TIDAK pernah dari akun. */
 function pl_teks(?string $t, array $P): string {
+    return pl_kode($t, $P) ?: pl_bebas($t, $P);
+}
+
+/** [urutan 28 Nov, Mufti] hanya KODE: segmen naming yang seluruhnya kode produk (1 produk, atau 2+ = bundle); '' kalau tidak ada */
+function pl_kode(?string $t, array $P): string {
     if ($t === null || $t === '') return '';
     foreach (preg_split('/\s+-\s+|\s*\|\s*/', $t) as $seg) {
         $s = trim(preg_replace('/[^a-z0-9]+/', ' ', strtolower($seg))); if ($s === '') continue;
@@ -44,17 +49,26 @@ function pl_teks(?string $t, array $P): string {
         foreach ($P as $p) foreach ($p['keys'] as $k) if (trim($k) === $s) $hit[$p['label']] = 1;
         if (!$hit) { $ok = true; foreach (explode(' ', $s) as $w) { $f = false; foreach ($P as $p) foreach ($p['keys'] as $k) if (trim($k) === $w) { $hit[$p['label']] = 1; $f = true; } if (!$f) { $ok = false; break; } } if (!$ok) $hit = []; }
         if (count($hit) === 1) return (string)array_key_first($hit);
-        if (count($hit) > 1) { $urut = []; foreach ($P as $p) if (isset($hit[$p['label']])) $urut[] = $p['label']; return implode(' + ', $urut) . PL_BUNDLE; }   // [bundle 28 Nov]
+        if (count($hit) > 1) { $urut = []; foreach ($P as $p) if (isset($hit[$p['label']])) $urut[] = $p['label']; return implode(' + ', $urut) . PL_BUNDLE; }   /* [bundle 28 Nov] */
     }
+    return '';
+}
+
+/** kata bebas (aturan lama): kata/kode pertama yang cocok menurut urutan config */
+function pl_bebas(?string $t, array $P): string {
+    if ($t === null || $t === '') return '';
     $x = ' ' . trim(preg_replace('/[^a-z0-9]+/', ' ', strtolower($t))) . ' ';
     foreach ($P as $p) foreach ($p['keys'] as $k) if (strpos($x, $k) !== false) return $p['label'];
     return '';
 }
 
-/** = app.js productOf: campaign → ad set → nama iklan → "Katalog (multi produk)" (adset promosi product set) → "Belum diketahui" */
+/** = app.js productOf: KODE iklan → ad set → campaign, lalu kata bebas iklan → ad set → campaign → "Umum"/"Katalog (multi produk)" → "Belum ada kode produk" */
 function pl_produk(string $camp, string $adset, string $ad, ?array $P = null, bool $katalog = false): string {
     $P = $P ?? pl_daftar();
-    foreach ([$camp, $adset, $ad] as $t) if (($p = pl_teks($t, $P)) !== '') return $p;
+    /* [urutan 28 Nov, Mufti] KODE di nama IKLAN menang: kode iklan → ad set → campaign; tidak ada kode sama sekali → kata bebas iklan → ad set → campaign
+       (mis. iklan "BC - 6.6 - B" di campaign "MS & TU" = Body Cream; "pembelian 1 produk lipserum" di campaign "- CM -" tetap CM) */
+    foreach ([$ad, $adset, $camp] as $t) if (($p = pl_kode($t, $P)) !== '') return $p;
+    foreach ([$ad, $adset, $camp] as $t) if (($p = pl_bebas($t, $P)) !== '') return $p;
     if (preg_match(PL_JENIS, $camp)) return PL_UMUM;
     return $katalog ? PL_KATALOG : PL_BELUM;
 }
