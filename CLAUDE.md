@@ -74,3 +74,8 @@
 
 ## Khusus Ads Command Center (ads.prepareofficial.com)
 - Angka harus SAMA dengan Ads Manager (Meta API); naming 1 produk per konten; uji tidak menarik Meta berulang (kuota & GET_LOCK berbagi dengan produksi).
+
+## Audit 30 Nov 2026 (read-only, /root/audit-20261130/ads_validasi.php)
+- 3 akun acak × (kemarin, 7 hari, bulan lalu) × level akun/campaign/iklan: bulan lalu identik dengan Meta (spend, impresi, klik, CTR, CPC, purchase, omset, ROAS); H-1 beda Rp14–88 & impresi 1–4 karena Meta masih menambah angka hari kemarin (purchase/omset sama) → H-1/H-2 bukan alarm, H-3 ketat.
+- Waktu muat nyata (ukur-muat.jsonl, 28–30 Nov): p50 0,69 dtk, p90 1,68 dtk. Server tanpa cache: hari ini 31 ms, 7 hari 0,2 dtk, bulan lalu 0,66–1,65 dtk, 90 hari 1,7 dtk; dengan cache ±0.
+- Produk iklan 7 hari: 2.026 iklan, 1 tanpa kode (jo&claire ORI, Selow 0984), 4 nomor konten iklan ≠ campaign, 8 naming dipakai 2 produk.
