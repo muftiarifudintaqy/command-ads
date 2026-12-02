@@ -79,3 +79,11 @@
 - 3 akun acak × (kemarin, 7 hari, bulan lalu) × level akun/campaign/iklan: bulan lalu identik dengan Meta (spend, impresi, klik, CTR, CPC, purchase, omset, ROAS); H-1 beda Rp14–88 & impresi 1–4 karena Meta masih menambah angka hari kemarin (purchase/omset sama) → H-1/H-2 bukan alarm, H-3 ketat.
 - Waktu muat nyata (ukur-muat.jsonl, 28–30 Nov): p50 0,69 dtk, p90 1,68 dtk. Server tanpa cache: hari ini 31 ms, 7 hari 0,2 dtk, bulan lalu 0,66–1,65 dtk, 90 hari 1,7 dtk; dengan cache ±0.
 - Produk iklan 7 hari: 2.026 iklan, 1 tanpa kode (jo&claire ORI, Selow 0984), 4 nomor konten iklan ≠ campaign, 8 naming dipakai 2 produk.
+
+## TABEL WAJIB PAKAI KOMPONEN URUT BERSAMA (Mufti 02/12/2026, berlaku SELAMANYA, semua dashboard ERP / ads / creator)
+- Satu komponen: tabel-urut.js (sumber /root/tabel-urut/tabel-urut.js, salinan IDENTIK di tiap proyek; tes /root/tabel-urut/tes-tabel-urut.js + tes browser malam).
+- Header kolom bisa diklik seperti Meta Ads Manager: angka 1× ▼ tertinggi, 2× ▲ terendah, 3× kembali urutan awal; teks A–Z, Z–A, awal. Ikon ▼/▲ di kolom aktif, ⇅ samar di lainnya.
+- Nilai kosong ("–", "—", belum diisi) SELALU paling bawah (naik & turun), tidak dianggap 0. Urutan stabil (data real-time tidak membuat baris loncat). Nomor "#" ikut urutan.
+- Urut diterapkan SETELAH filter; export mengikuti urutan & filter yang tampil. Refresh halaman = urutan, filter & tanggal awal (tidak disimpan di localStorage/URL).
+- Tabel HTML biasa: <table data-urut> (+ th data-urut-jenis="angka|teks|tanggal|tanpa", sel nomor data-urut-no, baris total data-urut-tetap). Tabel yang dibangun JS: TabelUrut.siklus/urut/ikon.
+- Tabel BARU tanpa komponen ini = tidak boleh dipasang.
