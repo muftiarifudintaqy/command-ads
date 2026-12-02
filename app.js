@@ -45,7 +45,7 @@ const PRESET = {
 const S = {
   preset: "today", from: TODAY, to: TODAY,
   level: "campaign", view: "all", brand: "all", pf: "all", acc: null, q: "", accQ: "",
-  aiFilter: null, sort: { k: "spend", dir: -1 }, sel: new Set(), lastSync: null,
+  aiFilter: null, sort: { k: "spend", dir: -1, n: 0 }, sel: new Set(), lastSync: null,   // [urut 02 Des] n: 0 awal, 1 klik ▼, 2 klik ▲ (TIDAK disimpan → refresh = awal)
   panel: null, loading: "", busy: false,
   multi: new Set()   // akun yang dicentang (bisa lebih dari 1) → data, total & download ikut akun-akun ini
 };
@@ -887,9 +887,12 @@ function visibleRows() {
   let rows = baseRows();
   if (S.view === "ai" && S.aiFilter) rows = rows.filter(e => AI.get(e.id).v === S.aiFilter);
   if (S.view === "winning") return rows.filter(e => ["scale", "potential"].includes(AI.get(e.id).v)).sort((x, y) => AI.get(y.id).score - AI.get(x.id).score);
-  const { k, dir } = S.sort;
-  const val = e => k === "name" ? e.name : k === "ai" ? AI.get(e.id).score : k === "budget" ? (e.budget ?? -1) : (M.get(e.id)[k] ?? -1);
-  return rows.sort((x, y) => { const a = val(x), b = val(y); return (typeof a === "string" ? a.localeCompare(b) : a - b) * dir; });
+  // [urut 02 Des 2026, Mufti] seperti Ads Manager: komponen bersama tabel-urut.js — kosong ("—") SELALU di bawah, stabil (nilai sama = urutan awal → baris tidak loncat saat data diperbarui)
+  const { k, dir } = S.sort, col = MCOLS.find(c => c.k === k);
+  const kosongSel = html => /^\s*(—|–|-)?\s*$/.test(String(html).replace(/<[^>]*>/g, ""));
+  const val = e => { if (k === "name") return e.name; if (k === "ai") return AI.get(e.id).score; if (k === "budget") return e.budget || null;
+    const m = M.get(e.id); if (!m) return null; if (col) { if (kosongSel(col.c(m))) return null; const x = col.x(m); return x === null || x === undefined ? null : +x; } return m[k] ?? null; };
+  return TabelUrut.urut(rows, val, dir);
 }
 
 // =========================================================
@@ -1090,12 +1093,14 @@ const COLS = [
   { k: "ai", t: () => "Rekomendasi AI" },
   { k: "budget", t: () => "Budget", n: 1 }
 ];
+const SORT_AWAL = { k: "spend", dir: -1 };   // [urut 02 Des] urutan awal halaman (klik ke-3 kembali ke sini)
+const ROAS_KECIL = 50000;   // [urut 02 Des] spend < Rp50.000 → ROAS belum bisa jadi patokan (angka TIDAK diubah, hanya keterangan)
 const pct = v => v ? f2(v) + "%" : "—";
 const MCOLS = [   // urutan sama dengan view "Columns: CPAS" di Ads Manager
   { k: "spend", t: "Amount spent", c: m => rp(m.spend), f: t => [rp(t.spend), "Total spent"], x: m => Math.round(m.spend) },
   { k: "purch", t: "Purchases with shared items", c: m => m.purch ? num(m.purch) : "—", f: t => [num(t.purch), "Total"], x: m => m.purch },
   { k: "value", t: "Purchases conversion value", c: m => rp(m.value), f: t => [rp(t.value), "Total"], x: m => Math.round(m.value) },
-  { k: "roas", t: "Purchase ROAS", c: m => `<b class="${!m.purch ? "" : m.roas >= TARGET.roas ? "good" : "bad"}">${m.purch ? f2(m.roas) : "—"}</b>`, f: t => [t.purch ? f2(t.roas) : "—", "Average"], x: m => m.spend ? +m.roas.toFixed(2) : null },
+  { k: "roas", t: "Purchase ROAS", c: m => `<b class="${!m.purch ? "" : m.roas >= TARGET.roas ? "good" : "bad"}"${m.purch && m.spend < ROAS_KECIL ? ` title="Spend masih kecil (${rp(m.spend)}), ROAS belum bisa jadi patokan"` : ""}>${m.purch ? f2(m.roas) : "—"}${m.purch && m.spend < ROAS_KECIL ? ' <small class="roas-kecil" aria-label="spend masih kecil">ⓘ</small>' : ""}</b>`, f: t => [t.purch ? f2(t.roas) : "—", "Average"], x: m => m.spend ? +m.roas.toFixed(2) : null },
   { k: "cpatc", t: "Cost per ATC", c: m => rp(m.cpatc), f: t => [rp(t.cpatc), "Per action"], x: m => m.cpatc ? Math.round(m.cpatc) : null },
   { k: "cpvc", t: "Cost per VC", c: m => rp(m.cpvc), f: t => [rp(t.cpvc), "Per action"], x: m => m.cpvc ? Math.round(m.cpvc) : null },
   { k: "cpc", t: "CPC (link)", c: m => rp(m.cpc), f: t => [rp(t.cpc), "Per action"], x: m => m.cpc ? Math.round(m.cpc) : null },
@@ -1108,7 +1113,9 @@ const MCOLS = [   // urutan sama dengan view "Columns: CPAS" di Ads Manager
   { k: "ctr", t: "CTR (link)", c: m => m.impr ? f2(m.ctr) + "%" : "—", f: t => [t.impr ? f2(t.ctr) + "%" : "—", "Per impr."], x: m => +m.ctr.toFixed(2) },
   { k: "impr", t: "Impressions", c: m => num(m.impr), f: t => [num(t.impr), "Total"], x: m => m.impr }
 ];
-const mhead = sortable => MCOLS.map(c => `<th class="num" ${sortable && S.view !== "winning" ? `data-sort="${c.k}"` : ""}>${c.t}${sortable && S.sort.k === c.k && S.view !== "winning" ? (S.sort.dir < 0 ? " ↓" : " ↑") : ""}</th>`).join("");
+const ikonUrut = k => `<span class="tu-i${S.sort.n && S.sort.k === k ? " on" : ""}" aria-hidden="true">${TabelUrut.ikon(S.sort, k)}</span>`;   // [urut 02 Des] ▼ ▲ aktif, ⇅ samar
+const ariaUrut = k => `aria-sort="${TabelUrut.judulAria(S.sort, k)}" tabindex="0"`;
+const mhead = sortable => MCOLS.map(c => `<th class="num" ${sortable && S.view !== "winning" ? `data-sort="${c.k}" ${ariaUrut(c.k)}` : ""}>${c.t}${sortable && S.view !== "winning" ? ikonUrut(c.k) : ""}</th>`).join("");
 function thumb(ad) {
   if (ad.thumb) return `<img class="thumb" src="${esc(ad.thumb)}" alt="" loading="lazy">`;
   const hue = [...(ad.ck || ad.name)].reduce((h, c) => h + c.charCodeAt(0), 0) % 360;
@@ -1140,7 +1147,7 @@ function renderTable() {
   if (S.view === "check") return renderCheck();
   const rows = visibleRows(), allSel = rows.length && rows.every(e => S.sel.has(e.id));
   $("#thead").innerHTML = `<tr><th class="c-chk"><input type="checkbox" id="chkAll" ${allSel ? "checked" : ""} aria-label="Pilih semua"></th><th class="c-tog">Off / On</th>${COLS.map(c =>
-    `<th class="${c.cls || ""} ${c.n ? "num" : ""}" ${c.nosort || S.view === "winning" ? "" : `data-sort="${c.k}"`}>${c.t()}${S.sort.k === c.k && S.view !== "winning" ? (S.sort.dir < 0 ? " ↓" : " ↑") : ""}</th>`).join("")}${mhead(true)}</tr>`;
+    `<th class="${c.cls || ""} ${c.n ? "num" : ""}" ${c.nosort || S.view === "winning" ? "" : `data-sort="${c.k}" ${ariaUrut(c.k)}`}>${c.t()}${c.nosort || S.view === "winning" ? "" : ikonUrut(c.k)}</th>`).join("")}${mhead(true)}</tr>`;
   const barisHTML = (e, i) => {
     const m = M.get(e.id), ai = AI.get(e.id), d = delivery(e), n = adsIn(e).length, part = S.q && e.level !== "ad" && n < e.ads.length;
     const sub = e.level === "ad"
@@ -1149,7 +1156,7 @@ function renderTable() {
     return `<tr data-id="${e.id}" class="${S.sel.has(e.id) ? "sel" : ""}">
       <td class="c-chk"><input type="checkbox" data-chk="${e.id}" ${S.sel.has(e.id) ? "checked" : ""} aria-label="Pilih"></td>
       <td class="c-tog"><button class="tog ${e.on ? "on" : ""}" data-tog="${e.id}" role="switch" aria-checked="${e.on}" aria-label="On/Off"></button></td>
-      <td class="c-name"><div class="nm">${e.level === "ad" ? thumb(e) : ""}<div>${S.view === "winning" ? `<span class="rank">#${i + 1}</span>` : ""}<a data-open="${e.id}">${esc(e.name)}</a>${sub}</div></div></td>
+      <td class="c-name"><div class="nm">${e.level === "ad" ? thumb(e) : ""}<div><span class="rank" title="Urutan">#${i + 1}</span><a data-open="${e.id}">${esc(e.name)}</a>${sub}</div></div></td>
       <td><span class="dl ${d.c}"><i></i>${d.t}</span></td>
       <td class="c-ai">${(() => { const c = clGet(e.id)?.data; return c ? `<span class="clv">${MLOGO} ${AI_NAME}</span>${badge(V[c.verdict] ? c.verdict : "watch")}<div class="why">${esc(c.summary || "")}</div>` : `${badge(ai.v)}<div class="why">${esc(ai.r[0])}</div>`; })()}</td>
       <td class="num">${budgetCell(e)}</td>${gbTahanAkun(e.acc?.id) ? gbSel(MCOLS.length) : mcells(m)}</tr>`;   // [gerbang 28 Nov] akun gagal cek → tim "sedang dicek"
@@ -1444,7 +1451,7 @@ document.addEventListener("click", ev => {
   const go = t.closest("[data-goto]"); if (go) { const g = go.dataset.goto; S.view = g === "kill" ? "ai" : g; S.aiFilter = g === "kill" ? "kill" : null; if (g === "kill") S.level = "ad"; render(); return; }
   const lv = t.closest("[data-level]"); if (lv && !lv.disabled) { S.level = lv.dataset.level; S.sel.clear(); render(); return; }
   const ai = t.closest("[data-ai]"); if (ai) { S.aiFilter = S.aiFilter === ai.dataset.ai ? null : ai.dataset.ai; render(); return; }
-  const so = t.closest("[data-sort]"); if (so) { const k = so.dataset.sort; S.sort = { k, dir: S.sort.k === k ? -S.sort.dir : (k === "name" ? 1 : -1) }; renderTable(); return; }
+  const so = t.closest("[data-sort]"); if (so) { S.sort = TabelUrut.siklus(S.sort, so.dataset.sort, so.dataset.sort === "name", SORT_AWAL); renderTable(); return; }   // [urut 02 Des] ▼ → ▲ → awal
   if (t.id === "tSave") { TARGET = { roas: +$("#tRoas").value || TARGET.roas, cpa: +$("#tCpa").value || TARGET.cpa, ctr: +$("#tCtr").value || TARGET.ctr }; store.set("ac_target", TARGET); render(); return; }
   if (t.id === "killAll") { applyStatus(baseRows().filter(e => isOn(e) && AI.get(e.id).v === "kill").map(e => e.id), false); return; }
   if (t.closest("#srcBadge")) {   // log sync per akun: waktu, jumlah baris, error
@@ -1554,6 +1561,7 @@ $("#syncBtn").title = "Refresh data dari Meta (background) · Shift+klik = ambil
 $("#overlay").addEventListener("click", closePanel);
 $("#panelClose").addEventListener("click", closePanel);
 document.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.("th[data-sort]")) { e.preventDefault(); e.target.click(); return; }   // [urut 02 Des] keyboard
   if ((e.key === "Enter" || e.key === " ") && e.target.matches?.("[data-export]")) { e.preventDefault(); doExport(e.target.dataset.export, e.target, e.target.dataset.mode); return; }
   if (e.key === "Escape") { closePanel(); closeDP(); toggleChat(false); }
   if (e.key === "/" && !["INPUT", "SELECT"].includes(document.activeElement.tagName)) { e.preventDefault(); $("#q").focus(); }
@@ -1694,7 +1702,8 @@ function exportData() {
       rows: list.map(x => [x.name, prodTampil(x), new Set(x.ads.map(a => a.acc.id)).size, x.ads.length, ...mv(x.m)]), total: ["TOTAL", "", "", list.reduce((t, x) => t + x.ads.length, 0), ...mv(sumM(list.map(x => x.m)))] };
   }
   const mOf = e => M.get(e.id);
-  const ents = visibleRows().slice().sort((a, b) => {   // dikelompokkan: Naikkan budget → Potensi → Optimasi → Pantau → Matikan, di dalamnya yang paling winning dulu
+  const ikutTabel = !!S.sort.n && S.view !== "winning";   // [urut 02 Des] pengguna mengurutkan kolom → Excel IKUT urutan & filter yang tampil
+  const ents = ikutTabel ? visibleRows() : visibleRows().slice().sort((a, b) => {   // dikelompokkan: Naikkan budget → Potensi → Optimasi → Pantau → Matikan, di dalamnya yang paling winning dulu
     const va = clGet(a.id)?.data?.verdict, vb = clGet(b.id)?.data?.verdict;
     const ra = VRANK[V[va] ? va : AI.get(a.id).v], rb = VRANK[V[vb] ? vb : AI.get(b.id).v];
     return accIdx(a.acc) - accIdx(b.acc) || ra - rb || winScore(mOf(b)) - winScore(mOf(a));
@@ -1709,7 +1718,7 @@ function exportData() {
     title: `${viewName} · ${LVL[S.level][2]}s · ${rangeText()}`,
     head: ["Peringkat", "Akun", LVL[S.level][2] === "Ad" ? "Iklan" : LVL[S.level][2], "Naming", "Produk", "Delivery", "Rekomendasi", "Budget harian", ...mh, "Alasan rekomendasi", "Campaign", "ID"],
     kinds: ["int", "txt", "txt", "txt", "txt", "txt", "verdict", "rp", ...mk, "txt", "txt", "id"],
-    rows: (rk => ents.map(e => { const vd = verdict(e); rk.set(e.acc.id, (rk.get(e.acc.id) || 0) + 1); return [rk.get(e.acc.id), e.acc.name, e.name, namingOfEnt(e), prodLabel(e), delivery(e).t, V[vd.v].label, e.budget ? Math.round(e.budget) : null, ...mv(mOf(e)), vd.why, e.level === "campaign" ? "" : e.camp.name, e.id]; }))(new Map()),
+    rows: (rk => ents.map((e, ix) => { const vd = verdict(e); rk.set(e.acc.id, (rk.get(e.acc.id) || 0) + 1); return [ikutTabel ? ix + 1 : rk.get(e.acc.id), e.acc.name, e.name, namingOfEnt(e), prodLabel(e), delivery(e).t, V[vd.v].label, e.budget ? Math.round(e.budget) : null, ...mv(mOf(e)), vd.why, e.level === "campaign" ? "" : e.camp.name, e.id]; }))(new Map()),
     raws: ents.map(mOf), sumCols: [7], countCol: 2, countWord: LVL[S.level][1],
     total: ["", "TOTAL", `${ents.length} ${LVL[S.level][1]}`, "", "", "", "", ents.reduce((t, e) => t + (e.budget || 0), 0) || null, ...mv(sumM(ents.map(mOf))), "", "", ""],
     summary,

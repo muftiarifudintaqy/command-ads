@@ -655,3 +655,10 @@ body.angka-belum #periodRange { color: #64748b; }
 /* [gerbang 28 Nov, Mufti] angka akun yang gagal cek → tim melihat "sedang dicek" */
 .gb-tahan { color: #94a3b8 !important; font-weight: 600; font-size: 12px; white-space: nowrap; }
 .acc-wp.gb-tahan { background: #f1f5f9; border-radius: 8px; padding: 8px 10px; margin-top: 10px; white-space: normal; }
+
+/* [urut 02 Des 2026, Mufti] urut kolom seperti Ads Manager: ▼/▲ di kolom aktif, ⇅ samar di kolom lain; ⓘ ROAS spend kecil */
+th[data-sort]{cursor:pointer;user-select:none;white-space:nowrap}
+th[data-sort]:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
+th .tu-i{display:inline-block;margin-left:4px;font-size:.8em;opacity:.35}
+th .tu-i.on{opacity:1}
+.roas-kecil{opacity:.7;cursor:help;font-weight:400}
