@@ -886,7 +886,8 @@ const baseRows = () => levelList().filter(e => { const m = M.get(e.id); return a
 function visibleRows() {
   let rows = baseRows();
   if (S.view === "ai" && S.aiFilter) rows = rows.filter(e => AI.get(e.id).v === S.aiFilter);
-  if (S.view === "winning") return rows.filter(e => ["scale", "potential"].includes(AI.get(e.id).v)).sort((x, y) => AI.get(y.id).score - AI.get(x.id).score);
+  // [urut-winning 04 Des 2026, Mufti] Winning ads juga bisa diurut per kolom; urutan awal (klik ke-3) = skor Montera AI tertinggi
+  if (S.view === "winning") { rows = rows.filter(e => ["scale", "potential"].includes(AI.get(e.id).v)).sort((x, y) => AI.get(y.id).score - AI.get(x.id).score); if (!S.sort.n) return rows; }
   // [urut 02 Des 2026, Mufti] seperti Ads Manager: komponen bersama tabel-urut.js — kosong ("—") SELALU di bawah, stabil (nilai sama = urutan awal → baris tidak loncat saat data diperbarui)
   const { k, dir } = S.sort, col = MCOLS.find(c => c.k === k);
   const kosongSel = html => /^\s*(—|–|-)?\s*$/.test(String(html).replace(/<[^>]*>/g, ""));
@@ -1115,7 +1116,7 @@ const MCOLS = [   // urutan sama dengan view "Columns: CPAS" di Ads Manager
 ];
 const ikonUrut = k => `<span class="tu-i${S.sort.n && S.sort.k === k ? " on" : ""}" aria-hidden="true">${TabelUrut.ikon(S.sort, k)}</span>`;   // [urut 02 Des] ▼ ▲ aktif, ⇅ samar
 const ariaUrut = k => `aria-sort="${TabelUrut.judulAria(S.sort, k)}" tabindex="0"`;
-const mhead = sortable => MCOLS.map(c => `<th class="num" ${sortable && S.view !== "winning" ? `data-sort="${c.k}" ${ariaUrut(c.k)}` : ""}>${c.t}${sortable && S.view !== "winning" ? ikonUrut(c.k) : ""}</th>`).join("");
+const mhead = sortable => MCOLS.map(c => `<th class="num" ${sortable ? `data-sort="${c.k}" ${ariaUrut(c.k)}` : ""}>${c.t}${sortable ? ikonUrut(c.k) : ""}</th>`).join("");
 function thumb(ad) {
   if (ad.thumb) return `<img class="thumb" src="${esc(ad.thumb)}" alt="" loading="lazy">`;
   const hue = [...(ad.ck || ad.name)].reduce((h, c) => h + c.charCodeAt(0), 0) % 360;
@@ -1147,7 +1148,7 @@ function renderTable() {
   if (S.view === "check") return renderCheck();
   const rows = visibleRows(), allSel = rows.length && rows.every(e => S.sel.has(e.id));
   $("#thead").innerHTML = `<tr><th class="c-chk"><input type="checkbox" id="chkAll" ${allSel ? "checked" : ""} aria-label="Pilih semua"></th><th class="c-tog">Off / On</th>${COLS.map(c =>
-    `<th class="${c.cls || ""} ${c.n ? "num" : ""}" ${c.nosort || S.view === "winning" ? "" : `data-sort="${c.k}" ${ariaUrut(c.k)}`}>${c.t()}${c.nosort || S.view === "winning" ? "" : ikonUrut(c.k)}</th>`).join("")}${mhead(true)}</tr>`;
+    `<th class="${c.cls || ""} ${c.n ? "num" : ""}" ${c.nosort ? "" : `data-sort="${c.k}" ${ariaUrut(c.k)}`}>${c.t()}${c.nosort ? "" : ikonUrut(c.k)}</th>`).join("")}${mhead(true)}</tr>`;
   const barisHTML = (e, i) => {
     const m = M.get(e.id), ai = AI.get(e.id), d = delivery(e), n = adsIn(e).length, part = S.q && e.level !== "ad" && n < e.ads.length;
     const sub = e.level === "ad"
