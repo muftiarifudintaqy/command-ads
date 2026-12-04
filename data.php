@@ -965,6 +965,8 @@ $lbl .= ' · <a href="' . e($url(['segar' => 1, 'akun' => $_GET['akun'] ?? null,
 document.getElementById('dataSheet').innerHTML = <?= json_encode($lbl, JSON_UNESCAPED_UNICODE) ?>;
 if (/[?&]segar=1/.test(location.search)) history.replaceState(null, '', location.href.replace(/([?&])segar=1&?/, '$1').replace(/[?&]$/, ''));
 </script>
+  <script src="tabel-urut.js?v=<?= @filemtime(__DIR__ . '/tabel-urut.js') ?>"></script>
+  <script src="tabel-urut-otomatis.js?v=<?= @filemtime(__DIR__ . '/tabel-urut-otomatis.js') ?>"></script>   <?php /* [urut-semua 04 Des 2026] semua tabel berangka bisa diurut */ ?>
 </body></html>
 <style>
 tr.baris-kosong, tr.baris-kosong td, tr.baris-kosong td *{opacity:1!important;filter:none!important;color:#334155!important}

@@ -597,4 +597,6 @@ document.querySelectorAll('a.jml, a.jml-kartu').forEach((a) => a.onclick = () =>
   document.getElementById('hasilTutup').onclick = () => { H.style.display = 'none'; };
 })();
 </script>
+  <script src="tabel-urut.js?v=<?= @filemtime(__DIR__ . '/tabel-urut.js') ?>"></script>
+  <script src="tabel-urut-otomatis.js?v=<?= @filemtime(__DIR__ . '/tabel-urut-otomatis.js') ?>"></script>   <?php /* [urut-semua 04 Des 2026] semua tabel berangka bisa diurut */ ?>
 </body></html>

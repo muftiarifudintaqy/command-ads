@@ -114,4 +114,6 @@ tfoot td{font-weight:700;background:#f0f2f5}tfoot td:first-child{background:#f0f
     <?php if ($total): ?><tfoot><tr><?php foreach ($kol as $k) echo '<td>' . e(bersih($total[$k['i']] ?? '')) . '</td>'; ?></tr></tfoot><?php endif; ?>
   </table></div>
 <?php endif; ?>
-</div></body></html>
+</div>  <script src="tabel-urut.js?v=<?= @filemtime(__DIR__ . '/tabel-urut.js') ?>"></script>
+  <script src="tabel-urut-otomatis.js?v=<?= @filemtime(__DIR__ . '/tabel-urut-otomatis.js') ?>"></script>   <?php /* [urut-semua 04 Des 2026] semua tabel berangka bisa diurut */ ?>
+</body></html>

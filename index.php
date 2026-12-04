@@ -353,7 +353,7 @@ $public = [
 
       <div class="table-wrap" id="tableWrap">
         <div class="loading" id="loading" hidden></div>
-        <table class="grid">
+        <table class="grid" data-urut-tidak>
           <thead id="thead"></thead>
           <tbody id="tbody"></tbody>
           <tfoot id="tfoot"></tfoot>
@@ -386,5 +386,6 @@ $public = [
   <script>window.ADS_CONFIG = <?= json_encode($public, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script>
   <script src="tabel-urut.js?v=<?= @filemtime(__DIR__ . '/tabel-urut.js') ?>"></script>   <?php /* [urut 02 Des 2026] komponen urut bersama (ERP, ads, creator) */ ?>
   <script src="app.js?v=<?= $v ?>"></script>
+  <script src="tabel-urut-otomatis.js?v=<?= @filemtime(__DIR__ . '/tabel-urut-otomatis.js') ?>"></script>   <?php /* [urut-semua 04 Des 2026] semua tabel berangka bisa diurut */ ?>
 </body>
 </html>

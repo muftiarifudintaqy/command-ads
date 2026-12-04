@@ -1182,7 +1182,11 @@ function renderContent() {
   ads.forEach(a => potongIklan(a).forEach(({ prod, m }) => { const x = (groups[a.ck + "|" + prod] ||= { name: a.name, prod, ads: [], ms: [] }); x.ads.push(a); x.ms.push(m); }));   // [naming-produk] konten + produk (katalog dipecah)
   const rows = Object.values(groups).map(g => ({ ...g, m: sumM(g.ms), accs: [...new Set(g.ads.map(a => a.acc))] }))
     .filter(g => g.m.spend > 0).sort((x, y) => (y.m.purch ? y.m.roas : -1) - (x.m.purch ? x.m.roas : -1) || y.m.spend - x.m.spend);
-  $("#thead").innerHTML = `<tr><th class="c-chk"></th><th class="c-tog">#</th><th class="c-name">Konten (nama iklan)</th><th>Dipakai di</th><th>Rekomendasi per iklan</th>${mhead(false)}</tr>`;
+  // [urut-konten 04 Des 2026, Mufti] Winning content bisa diurut per kolom (1× tertinggi, 2× terendah, 3× urutan awal = ROAS terbaik); baris total di tfoot tidak ikut
+  if (S.sort.n) { const { k, dir } = S.sort, col = MCOLS.find(c => c.k === k), kosong = h => /^\s*(—|–|-)?\s*$/.test(String(h).replace(/<[^>]*>/g, ""));
+    const val = g => k === "name" ? g.name : k === "akun" ? g.accs.length : (col ? (kosong(col.c(g.m)) ? null : (x => x === null || x === undefined ? null : +x)(col.x(g.m))) : (g.m[k] ?? null));
+    rows.splice(0, rows.length, ...TabelUrut.urut(rows, val, dir)); }
+  $("#thead").innerHTML = `<tr><th class="c-chk"></th><th class="c-tog">#</th><th class="c-name" data-sort="name" ${ariaUrut("name")}>Konten (nama iklan)${ikonUrut("name")}</th><th data-sort="akun" ${ariaUrut("akun")}>Dipakai di${ikonUrut("akun")}</th><th>Rekomendasi per iklan</th>${mhead(true)}</tr>`;
   $("#tbody").innerHTML = rows.length ? rows.map((g, i) => {
     const cnt = k => g.ads.filter(a => AI.get(a.id).v === k).length;
     return `<tr data-content="${esc(g.ads[0].ck)}">
@@ -1204,8 +1208,11 @@ function dailyFrom(daysList) {
 const dailySource = () => QSET ? ADS.filter(a => scopeOk(a) && qOk(a)).map(a => a.days) : scopedAccounts().filter(a => !a.err).map(a => a.days);
 function renderDaily() {
   if (QSET) { const ents = ADS.filter(a => scopeOk(a) && qOk(a)); if (ents.some(perluHarian)) { $("#tbody").innerHTML = skeletonRows(6); siapkanHarian(ents).then(() => { if (S.view === "daily") renderTable(); }).catch(() => {}); return; } }
-  const rows = dailyFrom(dailySource());
-  $("#thead").innerHTML = `<tr><th class="c-chk"></th><th class="c-tog"></th><th class="c-name">Tanggal</th><th></th>${mhead(false)}</tr>`;
+  let rows = dailyFrom(dailySource());
+  // [urut-harian 04 Des 2026, Mufti] Rekap harian bisa diurut per kolom (3× = urutan tanggal awal); Total di tfoot tidak ikut
+  if (S.sort.n) { const { k, dir } = S.sort, col = MCOLS.find(c => c.k === k), kosong = h => /^\s*(—|–|-)?\s*$/.test(String(h).replace(/<[^>]*>/g, ""));
+    rows = TabelUrut.urut(rows, ({ d, m }) => k === "name" ? d : col ? (kosong(col.c(m)) ? null : (x => x === null || x === undefined ? null : +x)(col.x(m))) : (m[k] ?? null), dir); }
+  $("#thead").innerHTML = `<tr><th class="c-chk"></th><th class="c-tog"></th><th class="c-name" data-sort="name" ${ariaUrut("name")}>Tanggal${ikonUrut("name")}</th><th></th>${mhead(true)}</tr>`;
   $("#tbody").innerHTML = rows.map(({ d, m }) => `<tr class="norow"><td class="c-chk"></td><td class="c-tog"></td><td class="c-name"><b>${fmtDay(d)}</b>${d === TODAY ? `<div class="sub">s.d. ${hhmm(S.lastSync || new Date())}</div>` : ""}</td><td></td>${mcells(m)}</tr>`).join("");
   $("#tfoot").innerHTML = `<tr><td class="c-chk"></td><td class="c-tog"></td><td class="c-name"><b>Total ${rows.length} hari</b><div class="sub">${S.q ? `"${esc(S.q)}" · ` : ""}${S.acc ? esc(ACCOUNTS.find(a => a.id === S.acc).name) : "semua akun"}${QSET ? "" : " · sama dengan sheet CPAS"}</div></td><td></td>${mfoot(sumM(rows.map(r => r.m)))}</tr>`;
   renderSel();
@@ -1214,9 +1221,14 @@ function renderDaily() {
 function renderCheck() {   // bandingkan 3 sumber spend dari Meta API supaya bisa dicocokkan dengan Ads Manager / sheet
   const sumD = days => RANGE.reduce((t, d) => t + (days[d]?.[0] || 0), 0);
   const accs = scopedAccounts();
-  $("#thead").innerHTML = `<tr><th class="c-chk"></th><th class="c-tog"></th><th class="c-name">Akun</th><th class="num">Spend level akun<small>semua campaign, termasuk yg dihapus</small></th><th class="num">Spend campaign Active+Paused</th><th class="num">Spend jumlah per iklan</th><th class="num">Selisih akun vs campaign</th><th>Dipakai dashboard</th><th class="num">Purchases (akun)</th><th class="num">Conversion value (akun)</th></tr>`;
+  $("#thead").innerHTML = `<tr><th class="c-chk"></th><th class="c-tog"></th><th class="c-name" data-sort="name" ${ariaUrut("name")}>Akun${ikonUrut("name")}</th><th class="num" data-sort="s1" ${ariaUrut("s1")}>Spend level akun${ikonUrut("s1")}<small>semua campaign, termasuk yg dihapus</small></th><th class="num" data-sort="s2" ${ariaUrut("s2")}>Spend campaign Active+Paused${ikonUrut("s2")}</th><th class="num" data-sort="s3" ${ariaUrut("s3")}>Spend jumlah per iklan${ikonUrut("s3")}</th><th class="num" data-sort="selisih" ${ariaUrut("selisih")}>Selisih akun vs campaign${ikonUrut("selisih")}</th><th>Dipakai dashboard</th><th class="num" data-sort="purch" ${ariaUrut("purch")}>Purchases (akun)${ikonUrut("purch")}</th><th class="num" data-sort="value" ${ariaUrut("value")}>Conversion value (akun)${ikonUrut("value")}</th></tr>`;
   let T = [0, 0, 0, 0, 0];
-  $("#tbody").innerHTML = accs.map(a => {
+  // [urut-cek 04 Des 2026, Mufti] Cek data bisa diurut per kolom (akun error selalu di bawah); Total di tfoot tidak ikut
+  let accsU = accs;
+  if (S.sort.n) { const { k, dir } = S.sort, sumX = a => ({ s1: sumD(a.daysAll), s2: sumD(a.daysCamp), s3: a.ads.reduce((t, x) => t + sumD(x.days), 0) });
+    accsU = TabelUrut.urut(accs, a => { if (a.err) return null; if (k === "name") return a.name; const x = sumX(a), m = daysM(a.days);
+      return { s1: x.s1, s2: x.s2, s3: x.s3, selisih: x.s1 - x.s2, purch: m.purch, value: m.value }[k] ?? null; }, dir); }
+  $("#tbody").innerHTML = accsU.map(a => {
     if (a.err) return `<tr class="norow"><td class="c-chk"></td><td class="c-tog"></td><td class="c-name"><b>${esc(a.name)}</b></td><td colspan="7" class="warnt">⚠ ${esc(a.err)}</td></tr>`;   // [akses-kuning 29 Okt]
     const s1 = sumD(a.daysAll), s2 = sumD(a.daysCamp), s3 = a.ads.reduce((t, x) => t + sumD(x.days), 0), m = daysM(a.days);
     T[0] += s1; T[1] += s2; T[2] += s3; T[3] += m.purch; T[4] += m.value;
