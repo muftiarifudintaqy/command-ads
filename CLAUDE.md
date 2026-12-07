@@ -87,3 +87,22 @@
 - Urut diterapkan SETELAH filter; export mengikuti urutan & filter yang tampil. Refresh halaman = urutan, filter & tanggal awal (tidak disimpan di localStorage/URL).
 - Tabel HTML biasa: <table data-urut> (+ th data-urut-jenis="angka|teks|tanggal|tanpa", sel nomor data-urut-no, baris total data-urut-tetap). Tabel yang dibangun JS: TabelUrut.siklus/urut/ikon.
 - Tabel BARU tanpa komponen ini = tidak boleh dipasang.
+
+## HALAMAN ADS SELALU TAMPIL DARI DATA TERSIMPAN DULU, TARIK META DI BELAKANG (Mufti 07/12/2026, WAJIB SELAMANYA)
+- Semua view (All ads, Winning ads, Winning content, Rekap harian, Montera AI, Cek data) membaca tabel tersimpan ins_* (api.php action=local, sebagian=1).
+  Browser TIDAK PERNAH menarik live dari Meta untuk tanggal < H-3 (api.php rem_live: graph/multi /insights ditolak). Live dari browser hanya akun tanpa data
+  tersimpan di rentang ≥ H-3, dibatasi 60 dtk (sisanya dicoba ulang di belakang, jadwalUlang).
+- Akun yang tanggalnya belum tersimpan semua → angka tanggal yang ada + tanda "⏳ belum diperbarui" (kartu akun + header), tabel TIDAK ditahan;
+  akun tanpa data sama sekali → kartu "belum diperbarui", tidak masuk total. Tanggal lama diisi lewat backfill server
+  (php /opt/montera-ads/sync-insights.php range DARI SAMPAI [--acc=ID]), bukan browser.
+- Rentang yang pernah dibuka di tab itu langsung tampil dari simpanan (tanpa skeleton), lalu diperbarui di tempat ("Data terakhir diperbarui HH:MM").
+- Tombol refresh = hanya hari ini + kemarin (atribusi 7 hari diperbarui cron recent/pekan). Tarik ulang data lama hanya dari tab 🔍 Cek data (maks 62 hari, di server).
+- Rentang panjang: ringkasan BULANAN ins_ad_bulan / ins_campaign_bulan (tools/ringkas-bulan.php, cron montera-ads-ringkas tiap 15 mnt) dipakai HANYA untuk bulan
+  penuh yang versinya = versi ins_cover saat itu (jumlah tanggal + jam tarik); selain itu tabel harian → angka SELALU = SUM harian (diuji 0 selisih).
+  Server cache per rentang (kunci = jam tarik terakhir, v4); pemanas cache tools/hangatkan-cache.php = salinan blok local api.php (ubah api.php = salin ulang).
+- Tabel: 50 baris dulu, sisanya saat di-scroll (All ads, Winning ads, Winning content).
+- Excel dari data tersimpan tanpa browser: php tools/winning-content-xlsx.php DARI SAMPAI FILE.xlsx (Total + per bulan); tautan unduh sementara
+  (hanya user login, kedaluwarsa): php tools/buat-tautan-unduh.php FILE "Nama.xlsx" 24 → unduh.php?k=… (file di /var/lib/montera-ads/unduh).
+- Pelajaran 07/12: Winning content 1 Agu–6 Des macet "Mengulang akun… 8/17 (3332 dtk)" (Kak Demmy 11:42) — data tersimpan baru mulai 1 Sep (0082 1 Okt) → 43 akun
+  ditarik live dari browser 128 hari, 17 akun besar gagal → diulang per akun per hari. Agustus + Sep 0082 di-backfill 13:27–13:45 (0 gagal).
+  Tes: /root/tes-ads/tes-ads-cepat.js (jsdom, A lama vs B baru, 19 cek). Rollback /root/rollback-ads-cepat-20261207.sh.

@@ -360,12 +360,13 @@ function hydrateCache() {
 
 async function pool(items, n, fn) { const q = [...items]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) await fn(q.shift()); })); }
 
-async function gmulti(reqs) {   // server (api.php) menjalankan request ke Meta + ambil semua halaman
+async function gmulti(reqs, batas) {   // server (api.php) menjalankan request ke Meta + ambil semua halaman (batas = jam habis, sisa → error 'sementara')
   // [29 Okt] dikirim bertahap, maks 24 request (≈ 4 akun) per panggilan & berurutan, supaya tidak menembak semua akun sekaligus
   // (limit Meta code 17). Potongan yang gagal hanya menandai request-nya sendiri sebagai error → akun di potongan lain tetap tampil.
   const out = [], POT = 24;
   for (let i = 0; i < reqs.length; i += POT) {
     const pot = reqs.slice(i, i + POT);
+    if (batas && Date.now() > batas) { pot.forEach(() => out.push({ error: { message: "lewat 60 dtk — dicoba ulang di belakang" } })); continue; }
     try {
       const j = await api("multi", { requests: pot });
       if (j.error || !Array.isArray(j.results)) throw new Error(j.error?.message || "multi gagal");
@@ -396,7 +397,13 @@ function tandaiGagal(acc, msg) {   // data lama (tersimpan / tarikan sebelumnya)
   acc.err = acc.loaded ? null : (j === "akses" ? "akses perlu dicek" : "belum termuat, dicoba ulang otomatis");
 }
 const TOKEN_MSG = { invalid: "Token invalid (code 190) — ganti token di /etc/montera-ads-meta.json", no_access: "Token tidak punya akses ke akun ini — assign System User di Business Manager" };
-async function loadLocal() {   // akun yang SEMUA tanggalnya sudah tersimpan → langsung dari tabel lokal
+// [tersimpan-dulu 07 Des 2026, Mufti] jawaban data tersimpan per rentang (memori tab, maks 4) → ganti periode langsung tampil, lalu diperbarui di belakang
+const LCACHE = new Map(), LCACHE_MAKS = 4;
+const tglMundur = n => { const d = new Date(TODAY + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+const kosongkanAkun = (a, err) => { a.ads.forEach(x => { x.days = {}; x.pp = null; }); a.campaigns.forEach(c => { c.days = {}; }); a.days = {}; a.daysAll = {}; a.daysCamp = {}; a.loaded = false; a.err = err; };   // angka periode lain tidak boleh tertinggal
+const ringkasTgl = L => { if (!L || !L.length) return ""; const f = d => new Date(d + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+  return L.length === 1 ? f(L[0]) : `${f(L[0])}–${f(L[L.length - 1])}`; };
+async function loadLocal(Lsiap) {   // akun yang tanggalnya tersimpan (semua / sebagian) → langsung dari tabel lokal
   // [cepat 19 Nov, Mufti] rentang ≥ 3 hari = mode RINGKAS (1 baris jumlah per iklan/campaign; rincian harian diambil saat perlu, siapkanHarian);
   // struktur akun dari IndexedDB, server hanya mengirim struktur yang berubah (sv = versi struktur di browser)
   const done = new Set();
@@ -404,9 +411,12 @@ async function loadLocal() {   // akun yang SEMUA tanggalnya sudah tersimpan →
   await strukturDariIDB();
   const sv = {}; ACCOUNTS.forEach(a => { if (a.raw && a.rawVer) sv[a.id] = a.rawVer; });
   const ringkas = RANGE.length >= 3;
-  const L = await api("local", { from: S.from, to: S.to, ringkas, sv });
-  UKUR.ambil = performance.now() - tA;   // [ukur-muat] ambil + parse data tersimpan
-  UKUR.cache = L.cache ? 1 : 0;
+  const L = Lsiap || await api("local", { from: S.from, to: S.to, ringkas, sv, sebagian: true });   // [tersimpan-dulu] sebagian: akun belum lengkap tetap tampil + tanda
+  if (!Lsiap) {
+    UKUR.ambil = performance.now() - tA;   // [ukur-muat] ambil + parse data tersimpan
+    UKUR.cache = L.cache ? 1 : 0;
+    if (L && !L.error && L.accounts) { const k = `${S.from}|${S.to}`; LCACHE.delete(k); LCACHE.set(k, { t: Date.now(), L }); while (LCACHE.size > LCACHE_MAKS) LCACHE.delete(LCACHE.keys().next().value); }
+  }
   const baru = {};
   ACCOUNTS.forEach(a => {
     const x = L.accounts?.[a.id]; if (!x) return;
@@ -420,6 +430,8 @@ async function loadLocal() {   // akun yang SEMUA tanggalnya sudah tersimpan →
     const byId = new Map(a.ads.map(z => [z.id, z])); a.ads.forEach(z => { z.pp = null; });
     (L.data?.[a.id]?.pp || []).forEach(r => { const ad = byId.get(String(r[0])); if (ad) (ad.pp ||= []).push([L.names[r[1]], r[2], r[3], r[4]]); });
     a.warn = ["no_access", "invalid"].includes(x.status?.token_status) ? { jenis: "akses", pesan: TOKEN_MSG[x.status.token_status] } : null;
+    // [tersimpan-dulu 07 Des] tanggal belum tersimpan semua → angka tanggal yang ada + tanda "belum diperbarui" (tidak ditarik live dari browser)
+    if (x.lengkap === false && !a.warn) a.warn = { jenis: "belum", pesan: `${x.missing} hari belum tersimpan (${ringkasTgl(x.kurang)}) — angka akun ini belum termasuk tanggal itu` };
   });
   if (Object.keys(baru).length) strukturKeIDB(baru);
   return done;
@@ -528,7 +540,12 @@ async function loadAll(withStructure) {   // withStructure=true (Shift+klik sync
   let local = new Set();
   if (!withStructure) { try { setLoading("Memuat data tersimpan…"); local = await loadLocal(); } catch (e) { local = new Set(); } }
   const stale = a => withStructure || !a.raw || Date.now() - a.structAt > 30 * 60000;
-  const rest = ACCOUNTS.filter(a => !local.has(a));   // tanggal belum tersimpan lengkap → ambil live dari Meta
+  // [tersimpan-dulu 07 Des 2026, Mufti] akun tanpa data tersimpan: live dari Meta HANYA kalau rentang ≥ H-3 (data baru). Data lama TIDAK ditarik live dari browser
+  // (dulu 1 Agu–6 Des = 43 akun live, "Mengulang akun… 8/17 (3332 dtk)") → akun ditandai "belum diperbarui", angkanya tidak dihitung, tabel tetap tampil.
+  const liveBoleh = withStructure || S.from >= tglMundur(3), batas = t0 + 60000;   // batas tarik live 60 dtk; sisanya dicoba ulang di belakang (jadwalUlang)
+  const tanpaData = ACCOUNTS.filter(a => !local.has(a));
+  if (!liveBoleh) tanpaData.forEach(a => { kosongkanAkun(a, "belum diperbarui (data tanggal ini belum tersimpan)"); a.warn = { jenis: "belum", pesan: "Tanggal ini belum tersimpan untuk akun ini — tidak ditarik live" }; });
+  const rest = liveBoleh ? tanpaData : [];   // tanggal belum tersimpan & rentang baru → ambil live dari Meta
   failedLive = rest.length;   // [ukur-muat] jumlah akun yang diambil live
   try {
     const needS = rest.filter(stale);
@@ -541,7 +558,7 @@ async function loadAll(withStructure) {   // withStructure=true (Shift+klik sync
     const ok = rest.filter(a => a.raw && !failed.has(a));
     if (ok.length) {
       setLoading(`Sync Meta API… angka ${ok.length} akun sekaligus (${sec()} dtk)`);
-      const res = await gmulti(ok.flatMap(a => insightReqs(a).map(r => ({ acc: a.id, ...r }))));
+      const res = await gmulti(ok.flatMap(a => insightReqs(a).map(r => ({ acc: a.id, ...r }))), batas);
       ok.forEach((a, i) => {
         const r = res.slice(i * 6, i * 6 + 6);   // [spend-terpisah] 6 permintaan per akun
         if (r.some(x => !x || x.error)) { failed.add(a); return; }
@@ -556,6 +573,7 @@ async function loadAll(withStructure) {   // withStructure=true (Shift+klik sync
     rebuild(); S.lastSync ||= new Date(); render();
     setLoading(`Mengulang ${failed.size} akun yang besar/gagal… (${sec()} dtk)`);
     await pool([...failed], 2, async acc => {   // [29 Okt] jalur cadangan 2 akun sekaligus (dulu 4) supaya limit Meta tidak terpicu
+      if (Date.now() > batas) { tandaiGagal(acc, "lewat 60 dtk — dicoba ulang di belakang"); setLoading(`Mengulang akun… ${++done}/${failed.size} (${sec()} dtk)`); return; }   // [tersimpan-dulu] batas 60 dtk
       try {
         if (stale(acc) || !acc.raw) await loadStructure(acc); else if (!acc.maps) buildStructure(acc);
         await loadInsights(acc); acc.err = null; acc.warn = null; acc.loaded = true;
@@ -910,8 +928,10 @@ function renderHeader() {
   const errs = ACCOUNTS.filter(a => a.warn?.jenis === "akses");   // [akses-kuning 29 Okt] hanya akses yang perlu dicek; sementara dicoba ulang diam-diam
   $("#srcBadge").className = "src " + (errs.length ? "warn" : "live");
   const src = S.local ? (S.local === ACCOUNTS.length ? "DATA LOKAL" : `LOKAL ${S.local}/${ACCOUNTS.length}`) : "LIVE";
-  $("#srcBadge").innerHTML = `<span class="flame">🔥</span><b>${src}</b>${errs.length ? ` · ${errs.length} akun akses perlu dicek` : S.local ? " · sinkron Meta" : " · Meta API"}`;
-  $("#srcBadge").title = "Klik untuk lihat log sync per akun";
+  const belum = ACCOUNTS.filter(a => a.warn?.jenis === "belum" && pfOk(a));   // [tersimpan-dulu 07 Des] akun yang tanggalnya belum tersimpan semua
+  $("#srcBadge").innerHTML = `<span class="flame">🔥</span><b>${src}</b>${errs.length ? ` · ${errs.length} akun akses perlu dicek` : S.local ? " · sinkron Meta" : " · Meta API"}${belum.length ? ` · ${belum.length} akun belum diperbarui` : ""}`;
+  if (belum.length) $("#srcBadge").title = "Belum diperbarui: " + belum.map(a => a.name + (a.err ? " (tanpa data)" : "")).join(", ");
+  if (!belum.length) $("#srcBadge").title = "Klik untuk lihat log sync per akun";
   const when = d => tglWIB(d) === tglWIB(new Date()) ? hhmm(d) : `${d.toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: WIB })} ${hhmm(d)}`;
   $("#updated").textContent = S.localAt
     ? `Data terakhir diperbarui ${when(S.localAt)}${S.refreshing ? " · memperbarui di background…" : S.busy ? " · memuat…" : ""}`
@@ -943,7 +963,8 @@ function accCard(sum, sub, m, extra, sel, attr, live, err, warn, catatan, luar) 
   const id = sum ? "" : (attr.match(/data-acc="([^"]*)"/) || [])[1];
   const picked = id && S.multi.has(id);
   const pick = sum || err ? "" : `<span class="acc-pick ${picked ? "on" : ""}" role="checkbox" aria-checked="${picked}" tabindex="0" data-pick="${id}" title="${picked ? "Dicentang: akun ini ikut digabung ke kartu Total. Klik untuk melepas." : "Kosong = tidak dicentang. Centang untuk menggabungkan beberapa akun ke kartu Total (klik nama kartu = buka 1 akun saja)."}">${picked ? "✓" : ""}</span>`;
-  const badge = warn?.jenis === "akses" ? `<span class="acc-warn" title="${esc(warn.pesan || "")}">⚠ akses perlu dicek</span>` : "";
+  const badge = warn?.jenis === "akses" ? `<span class="acc-warn" title="${esc(warn.pesan || "")}">⚠ akses perlu dicek</span>`
+    : warn?.jenis === "belum" && !err ? `<span class="acc-warn" title="${esc(warn.pesan || "")}">⏳ belum diperbarui: ${esc(warn.pesan || "")}</span>` : "";   // [tersimpan-dulu 07 Des]
   const gbT = !err && (sum ? gbTahanScope(S.multi.size ? ACCOUNTS.filter(a => S.multi.has(a.id)) : accsInFilter()) : gbTahanAkun(id));   // [gerbang 28 Nov]
   return `<button class="acc ${sel || picked ? "sel" : ""} ${err || badge ? "warnc" : ""} ${luar ? "luar" : ""}" ${attr}${luar ? ` title="Tidak dicentang — angka akun ini tidak ikut kartu Total"` : sel && !sum ? ` title="Sedang dibuka (bingkai biru): tabel di bawah hanya akun ini"` : ""}>
     <div class="acc-h">${pick}${sum ? `<span class="plogo all">Σ</span>` : LOGO}<div><b>${esc(sub[0])}</b><small>${esc(sub[1])}</small></div>${live != null ? `<i class="ddot ${live ? "on" : "off"}" title="${live} iklan aktif"></i>` : ""}</div>
@@ -1187,14 +1208,21 @@ function renderContent() {
     const val = g => k === "name" ? g.name : k === "akun" ? g.accs.length : (col ? (kosong(col.c(g.m)) ? null : (x => x === null || x === undefined ? null : +x)(col.x(g.m))) : (g.m[k] ?? null));
     rows.splice(0, rows.length, ...TabelUrut.urut(rows, val, dir)); }
   $("#thead").innerHTML = `<tr><th class="c-chk"></th><th class="c-tog">#</th><th class="c-name" data-sort="name" ${ariaUrut("name")}>Konten (nama iklan)${ikonUrut("name")}</th><th data-sort="akun" ${ariaUrut("akun")}>Dipakai di${ikonUrut("akun")}</th><th>Rekomendasi per iklan</th>${mhead(true)}</tr>`;
-  $("#tbody").innerHTML = rows.length ? rows.map((g, i) => {
+  const kontenHTML = (g, i) => {
     const cnt = k => g.ads.filter(a => AI.get(a.id).v === k).length;
     return `<tr data-content="${esc(g.ads[0].ck)}">
       <td class="c-chk"></td><td class="c-tog"><span class="rank">${i + 1}</span></td>
       <td class="c-name"><div class="nm">${thumb(g.ads[0])}<div><a>${esc(g.name)}</a> <span class="chip">${esc(g.prod)}</span><div class="desc">${esc(g.ads[0].desc)}</div></div></div></td>
       <td><b>${g.accs.length} akun</b> · ${g.ads.length} iklan<div class="chips sm">${g.accs.slice(0, 4).map(a => `<span class="chip">${esc(a.name)}</span>`).join("")}${g.accs.length > 4 ? `<span class="chip">+${g.accs.length - 4}</span>` : ""}</div></td>
       <td><div class="chips sm">${Object.keys(V).filter(cnt).map(k => `<span class="vb ${V[k].cls}">${V[k].icon} ${cnt(k)}</span>`).join("")}</div></td>${mcells(g.m)}</tr>`;
-  }).join("") : `<tr><td colspan="${MCOLS.length + 5}" class="empty">Belum ada konten dengan spend di tanggal ini.</td></tr>`;
+  };
+  // [tersimpan-dulu 07 Des 2026] 50 baris dulu, sisanya saat di-scroll (1 Agu–6 Des = ±3.000 konten → dulu semua dirender sekaligus)
+  const awalK = rows.slice(0, BARIS_AWAL), sisaK = rows.slice(BARIS_AWAL); let iK = BARIS_AWAL; tabelSisa = { list: sisaK.slice(), html: g => kontenHTML(g, iK++) };
+  $("#tbody").innerHTML = rows.length ? awalK.map(kontenHTML).join("") + (sisaK.length ? `<tr class="lanjut"><td colspan="${MCOLS.length + 5}" class="empty">Memuat ${sisaK.length} baris lagi saat di-scroll…</td></tr>` : "")
+    : `<tr><td colspan="${MCOLS.length + 5}" class="empty">Belum ada konten dengan spend di tanggal ini.</td></tr>`;
+  tabelObs?.disconnect();
+  const senK = $("#tbody tr.lanjut");
+  if (senK) { tabelObs = new IntersectionObserver(en => { if (en.some(x => x.isIntersecting)) { tambahBaris(); const n = $("#tbody tr.lanjut"); if (n) { tabelObs.disconnect(); tabelObs.observe(n); } } }, { root: $(".table-wrap"), rootMargin: "400px" }); tabelObs.observe(senK); }
   $("#tfoot").innerHTML = `<tr><td class="c-chk"></td><td class="c-tog"></td><td class="c-name"><b>${rows.length} konten</b><div class="sub">Konten = nama iklan yang sama di beberapa akun</div></td><td></td><td></td>${mfoot(sumM(rows.map(g => g.m)))}</tr>`;
   renderSel();
 }
@@ -1357,7 +1385,11 @@ async function setRange(from, to, preset) {
   if (from > to) [from, to] = [to, from];
   if (to > TODAY) to = TODAY;
   S.from = from; S.to = to; S.preset = preset;
-  S.memuatPeriode = true; document.body.classList.add("memuat");   // [cepat] skeleton, bukan angka Rp0 periode lama
+  const kc = LCACHE.get(`${from}|${to}`);
+  if (kc && !S.busy) {   // [tersimpan-dulu 07 Des] rentang ini pernah dimuat → langsung tampil (tanpa skeleton), diperbarui di belakang
+    try { RANGE = daysIn(S.from, S.to); const done = await loadLocal(kc.L); ACCOUNTS.filter(a => !done.has(a)).forEach(a => kosongkanAkun(a, "memuat…")); rebuild(); S.lastSync = new Date(kc.t); S.fromCache = true; S.memuatPeriode = false; document.body.classList.remove("memuat");
+      S.local = done.size; render(); } catch (e) { laporGalat(e, "setRange tersimpan"); S.memuatPeriode = true; document.body.classList.add("memuat"); }
+  } else { S.memuatPeriode = true; document.body.classList.add("memuat"); }   // [cepat] skeleton, bukan angka Rp0 periode lama
   try { render(); } catch (e) { laporGalat(e, "setRange render"); }   // [galat 19 Nov] render gagal → data tetap dimuat
   await loadAll(false);   // tarik insight untuk tanggal baru
   if (S.memuatPeriode && !S.busy && !S.antre) { S.memuatPeriode = false; document.body.classList.remove("memuat"); render(); }
@@ -1550,8 +1582,9 @@ async function refreshBg(btn) {   // tarik ulang dari Meta DI SERVER (background
   if (S.refreshing) return;
   S.refreshing = true; btn?.classList.add("spin"); renderHeader();
   try {
-    const j = await api("refresh", { from: S.from, to: S.to });
+    const j = await api("refresh", { from: S.from, to: S.to, cek: S.view === "check" });   // [tersimpan-dulu 07 Des] biasa: hari ini + kemarin; tab Cek data: tarik ulang rentang (≤ 62 hari)
     if (j.error) throw new Error(j.error.message);
+    if (j.lama) { setLoading("Rentang ini sudah tersimpan. Tarik ulang data lama: buka tab 🔍 Cek data lalu klik refresh."); await sleep(4000); }
     const t0 = Date.now();
     await sleep(3000);
     while (Date.now() - t0 < 6 * 60000) {   // tunggu sampai semua akun selesai (maks 6 menit)

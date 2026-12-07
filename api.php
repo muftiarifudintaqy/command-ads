@@ -38,6 +38,19 @@ set_time_limit(180);
 $in = json_decode((string)file_get_contents('php://input'), true) ?: [];
 $action = $_GET['action'] ?? '';
 
+/* [rem-live 07 Des 2026, Mufti — URGENT] Tarik LIVE Meta (insights) dari browser hanya untuk tanggal ≥ H-3 (WIB).
+   Data lama SELALU dari tabel tersimpan (ins_*, diisi /opt/montera-ads/sync-insights.php); pengisian tanggal lama = backfill server, bukan browser.
+   Pelajaran 07/12: Winning content 1 Agu–6 Des → Agustus belum tersimpan → 43 akun ditarik live dari browser, "Mengulang akun… 8/17 (3332 dtk)". */
+function rem_live(string $path, array $params): ?array {
+    if (!preg_match('#/insights$#', $path)) return null;
+    $tr = $params['time_range'] ?? null; if (is_string($tr)) $tr = json_decode($tr, true);
+    $since = is_array($tr) ? (string) ($tr['since'] ?? '') : '';
+    if ($since === '') return null;
+    $batas = (new DateTime('now', new DateTimeZone('Asia/Jakarta')))->modify('-3 day')->format('Y-m-d');
+    if ($since >= $batas) return null;
+    return ['message' => "Tanggal sebelum $batas tidak ditarik live dari browser — memakai data tersimpan", 'code' => 'rem_live', 'rem_live' => true];
+}
+
 function http_req(string $method, string $url, ?string $body = null, array $headers = [], int $timeout = 60): array {
     $ch = curl_init($url);
     curl_setopt_array($ch, [
@@ -125,6 +138,7 @@ if ($action === 'graph') {
     $path = (string)($in['path'] ?? '');
     if (!$tok) fail('Token Meta kosong untuk akun ini — isi di config.php atau env var META_TOKEN_PREPARE / META_TOKEN_SKINLYFE');
     if (!preg_match('#^[A-Za-z0-9_/]+$#', $path)) fail('Path tidak valid');
+    if ($rl = rem_live($path, (array) ($in['params'] ?? []))) out(['error' => $rl]);
     $q = [];
     foreach (($in['params'] ?? []) as $k => $v) $q[$k] = is_array($v) ? json_encode($v) : (string)$v;
     $q['access_token'] = $tok;
@@ -150,6 +164,7 @@ if ($action === 'multi') {
         $path = (string)($r['path'] ?? '');
         if (!$tok) { $results[$i] = ['error' => ['message' => 'Token Meta kosong untuk akun ini — isi di config.php atau env var META_TOKEN_PREPARE / META_TOKEN_SKINLYFE']]; continue; }
         if (!preg_match('#^[A-Za-z0-9_/]+$#', $path)) { $results[$i] = ['error' => ['message' => 'Path tidak valid']]; continue; }
+        if ($rl = rem_live($path, (array) ($r['params'] ?? []))) { $results[$i] = ['error' => $rl]; continue; }
         $q = [];
         foreach (($r['params'] ?? []) as $k => $v) $q[$k] = is_array($v) ? json_encode($v) : (string)$v;
         $q['access_token'] = $tok;
@@ -268,6 +283,38 @@ function out_gz(array $x): void {   // respon besar (sebulan data iklan) → gzi
     }
     echo $j; exit;
 }
+/* [ringkas-bulan 07 Des 2026, Mufti] mode ringkas: bulan PENUH di dalam rentang diambil dari ringkasan bulanan (ins_ad_bulan / ins_campaign_bulan,
+   cron tools/ringkas-bulan.php tiap 15 mnt) — HANYA akun-bulan yang versinya = versi ins_cover saat ini; sisanya (tepi rentang, bulan berjalan,
+   ringkasan belum diperbarui) dari tabel harian. Hasil = SUM tabel harian persis (decimal, sif = SUM(impr × freq)). Tabel ringkasan belum ada → harian. */
+function ins_sumber_ringkas(PDO $pdo, string $from, string $to, array $acts): array {
+    $harian = [[$from, $to, $acts]]; $bulan = [];
+    if (!$acts) return [$harian, $bulan];
+    $b1 = date('Y-m-01', strtotime($from)); if ($b1 < $from) $b1 = date('Y-m-01', strtotime($b1 . ' +1 month'));
+    $penuh = []; for ($b = $b1; date('Y-m-t', strtotime($b)) <= $to; $b = date('Y-m-01', strtotime($b . ' +1 month'))) $penuh[] = $b;
+    if (!$penuh) return [$harian, $bulan];
+    try {
+        $ph = implode(',', array_fill(0, count($acts), '?')); $akhir = date('Y-m-t', strtotime(end($penuh)));
+        $q = $pdo->prepare("SELECT c.act_id, c.b FROM (SELECT act_id, DATE_FORMAT(tanggal, '%Y-%m-01') b, CONCAT(COUNT(*), '|', MAX(ditarik_at)) v FROM ins_cover
+            WHERE tanggal BETWEEN ? AND ? AND act_id IN ($ph) GROUP BY act_id, b) c JOIN ins_bulan_versi r ON r.act_id = c.act_id AND r.bulan = c.b AND r.versi = c.v");
+        $q->execute(array_merge([$penuh[0], $akhir], $acts));
+    } catch (Throwable $e) { return [$harian, $bulan]; }   // tabel ringkasan belum dibuat
+    $sah = []; foreach ($q->fetchAll(PDO::FETCH_NUM) as [$a, $b]) $sah[$b][] = (string) $a;
+    $harian = [];
+    if ($from < $penuh[0]) $harian[] = [$from, date('Y-m-d', strtotime($penuh[0] . ' -1 day')), $acts];
+    foreach ($penuh as $b) {
+        $pakai = array_values(array_intersect($acts, $sah[$b] ?? [])); $sisa = array_values(array_diff($acts, $pakai));
+        if ($pakai) $bulan[] = [$b, $pakai];
+        if ($sisa) $harian[] = [$b, date('Y-m-t', strtotime($b)), $sisa];
+    }
+    if ($akhir < $to) $harian[] = [date('Y-m-d', strtotime($akhir . ' +1 day')), $to, $acts];
+    return [$harian, $bulan];
+}
+function ins_union(array $harian, array $bulan, string $kolomHarian, string $tbHarian, string $kolomBulan, string $tbBulan): array {
+    $sql = []; $bind = [];
+    foreach ($harian as [$a, $b, $acts]) { $sql[] = "SELECT $kolomHarian FROM $tbHarian WHERE tanggal BETWEEN ? AND ? AND act_id IN (" . implode(',', array_fill(0, count($acts), '?')) . ")"; array_push($bind, $a, $b, ...$acts); }
+    foreach ($bulan as [$b, $acts]) { $sql[] = "SELECT $kolomBulan FROM $tbBulan WHERE bulan = ? AND act_id IN (" . implode(',', array_fill(0, count($acts), '?')) . ")"; array_push($bind, $b, ...$acts); }
+    return [implode(' UNION ALL ', $sql), $bind];
+}
 if ($action === 'local') {
     // [cepat 19 Nov, Mufti] ringkas=1 (rentang ≥ 3 hari): level iklan & campaign = 1 baris JUMLAH per periode (tanggal = from), total sama persis;
     //   harian per akun tetap per tanggal (Rekap harian), harian campaign per akun (campday) untuk spend sumber "campaign".
@@ -286,10 +333,20 @@ if ($action === 'local') {
     $cov = []; foreach ($q->fetchAll() as $r) $cov[$r['act_id']] = $r;
     $q = $pdo->prepare("SELECT act_id, token_key, token_status, terakhir_ok_at, terakhir_coba_at, error_terakhir FROM ins_status WHERE act_id IN ($ph)");
     $q->execute($ids); $stat = []; foreach ($q->fetchAll() as $r) $stat[$r['act_id']] = $r;
-    $ok = array_values(array_filter($ids, fn($id) => (int) ($cov[$id]['n'] ?? 0) === $nDays));
+    // [tersimpan-dulu 07 Des 2026, Mufti] sebagian=1 (app.js baru): akun yang tanggalnya tersimpan SEBAGIAN tetap dikirim (angka tanggal yang ada) +
+    // 'lengkap' false + 'kurang' (tanggal yang belum tersimpan) → browser menandai "belum diperbarui", TIDAK menarik live data lama dari Meta.
+    $sebagian = !empty($in['sebagian']);
+    $ok = array_values(array_filter($ids, fn($id) => (int) ($cov[$id]['n'] ?? 0) === $nDays || ($sebagian && (int) ($cov[$id]['n'] ?? 0) > 0)));
+    $kurangTgl = [];
+    if ($sebagian && ($kr = array_filter($ids, fn($id) => in_array($id, $ok, true) && (int) $cov[$id]['n'] < $nDays))) {
+        $q = $pdo->prepare("SELECT act_id, tanggal FROM ins_cover WHERE tanggal BETWEEN ? AND ? AND act_id IN (" . implode(',', array_fill(0, count($kr), '?')) . ")");
+        $q->execute(array_merge([$from, $to], array_values($kr))); $punya = []; foreach ($q->fetchAll(PDO::FETCH_NUM) as [$a, $t]) $punya[$a][$t] = 1;
+        foreach ($kr as $id) { $L = []; for ($d = $from; $d <= $to; $d = date('Y-m-d', strtotime($d . ' +1 day'))) if (!isset($punya[$id][$d])) $L[] = $d; $kurangTgl[$id] = $L; }
+    }
     $res = [];
     foreach ($ids as $id) $res[$id] = ['covered' => in_array($id, $ok, true), 'missing' => $nDays - (int) ($cov[$id]['n'] ?? 0),
-        'updated' => $cov[$id]['baru'] ?? null, 'status' => $stat[$id] ?? null];
+        'updated' => $cov[$id]['baru'] ?? null, 'status' => $stat[$id] ?? null]
+        + (isset($kurangTgl[$id]) ? ['lengkap' => false, 'kurang' => array_slice($kurangTgl[$id], 0, 400)] : []);
     if ($ok) {
         $q = $pdo->prepare("SELECT act_id, diambil_at, raw FROM ins_struct WHERE act_id IN (" . implode(',', array_fill(0, count($ok), '?')) . ")"); $q->execute($ok);
         foreach ($q->fetchAll() as $r) {
@@ -301,7 +358,7 @@ if ($action === 'local') {
     // data angka (tanpa struktur): dari cache kalau periode, mode & akun sama dan belum ada tarikan baru
     $ver = $ok ? max(array_map(fn($id) => (string) ($cov[$id]['baru'] ?? ''), $ok)) : '';
     $q = $pdo->prepare("SELECT MAX(diambil_at) FROM ins_ad_produk WHERE tanggal BETWEEN ? AND ?"); $q->execute([$from, $to]); $verP = (string) $q->fetchColumn();   // [katalog-produk] breakdown terbaru
-    $kunci = md5(json_encode([$from, $to, $ringkas, $ok, $ver, $verP, 3]));
+    $kunci = md5(json_encode([$from, $to, $ringkas, $ok, $ver, $verP, 4]));
     $dir = '/var/lib/montera-ads/cache-local'; $f = "$dir/$kunci.json";
     $data = is_file($f) ? @file_get_contents($f) : false;
     $dariCache = $data !== false;
@@ -315,18 +372,23 @@ if ($action === 'local') {
             $q = $pdo->prepare("SELECT act_id, ad_id, produk, SUM(spend), SUM(purch), SUM(value) FROM ins_ad_produk WHERE tanggal BETWEEN ? AND ? AND act_id IN ($ph2) GROUP BY act_id, ad_id, produk");
             $q->execute($bind);
             while ($r = $q->fetch(PDO::FETCH_NUM)) $D[$r[0]]['pp'][] = [$r[1], $nm((string) $r[2]), (float) $r[3], (int) $r[4], (float) $r[5]];
+            if ($ringkas) { [$SH, $SB] = ins_sumber_ringkas($pdo, $from, $to, $ok);
+                [$uAd, $bAd] = ins_union($SH, $SB, 'act_id, ad_id, adset_id, campaign_id, ad_name, adset_name, campaign_name, spend, impr, clicks, atc, purch, value, impr * freq sif, vc, v3s, thru', 'ins_ad',
+                    'act_id, ad_id, adset_id, campaign_id, ad_name, adset_name, campaign_name, spend, impr, clicks, atc, purch, value, sif, vc, v3s, thru', 'ins_ad_bulan');
+                [$uCp, $bCp] = ins_union($SH, $SB, 'act_id, campaign_id, spend, impr, clicks, atc, purch, value, vc, v3s, thru', 'ins_campaign',
+                    'act_id, campaign_id, spend, impr, clicks, atc, purch, value, vc, v3s, thru', 'ins_campaign_bulan'); }
             $q = $pdo->prepare($ringkas
                 ? "SELECT act_id, ? tgl, ad_id, MAX(adset_id), MAX(campaign_id), MAX(ad_name), MAX(adset_name), MAX(campaign_name), SUM(spend), SUM(impr), SUM(clicks), SUM(atc), SUM(purch), SUM(value),
-                          SUM(impr * freq) / NULLIF(SUM(impr), 0), SUM(vc), SUM(v3s), SUM(thru) FROM ins_ad WHERE tanggal BETWEEN ? AND ? AND act_id IN ($ph2) GROUP BY act_id, ad_id"
+                          SUM(sif) / NULLIF(SUM(impr), 0), SUM(vc), SUM(v3s), SUM(thru) FROM ($uAd) u GROUP BY act_id, ad_id ORDER BY act_id, ad_id"
                 : "SELECT act_id, tanggal, ad_id, adset_id, campaign_id, ad_name, adset_name, campaign_name, spend, impr, clicks, atc, purch, value, freq, vc, v3s, thru
                    FROM ins_ad WHERE tanggal BETWEEN ? AND ? AND act_id IN ($ph2)");
-            $q->execute($ringkas ? array_merge([$from], $bind) : $bind);
+            $q->execute($ringkas ? array_merge([$from], $bAd) : $bind);
             while ($r = $q->fetch(PDO::FETCH_NUM)) $D[$r[0]]['ad'][] = [$r[1], $r[2], $r[3], $r[4], $nm((string) $r[5]), $nm((string) $r[6]), $nm((string) $r[7]),
                 (float) $r[8], (int) $r[9], (int) $r[10], (int) $r[11], (int) $r[12], (float) $r[13], round((float) $r[14], 4), (int) $r[15], (int) $r[16], (int) $r[17]];
             $q = $pdo->prepare($ringkas
-                ? "SELECT act_id, ? tgl, campaign_id, SUM(spend), SUM(impr), SUM(clicks), SUM(atc), SUM(purch), SUM(value), SUM(vc), SUM(v3s), SUM(thru) FROM ins_campaign WHERE tanggal BETWEEN ? AND ? AND act_id IN ($ph2) GROUP BY act_id, campaign_id"
+                ? "SELECT act_id, ? tgl, campaign_id, SUM(spend), SUM(impr), SUM(clicks), SUM(atc), SUM(purch), SUM(value), SUM(vc), SUM(v3s), SUM(thru) FROM ($uCp) u GROUP BY act_id, campaign_id ORDER BY act_id, campaign_id"
                 : "SELECT act_id, tanggal, campaign_id, spend, impr, clicks, atc, purch, value, vc, v3s, thru FROM ins_campaign WHERE tanggal BETWEEN ? AND ? AND act_id IN ($ph2)");
-            $q->execute($ringkas ? array_merge([$from], $bind) : $bind);
+            $q->execute($ringkas ? array_merge([$from], $bCp) : $bind);
             while ($r = $q->fetch(PDO::FETCH_NUM)) $D[$r[0]]['camp'][] = [$r[1], $r[2], (float) $r[3], (int) $r[4], (int) $r[5], (int) $r[6], (int) $r[7], (float) $r[8], (int) $r[9], (int) $r[10], (int) $r[11]];
             if ($ringkas) {
                 $q = $pdo->prepare("SELECT act_id, tanggal, SUM(spend), SUM(impr), SUM(clicks) FROM ins_campaign WHERE tanggal BETWEEN ? AND ? AND act_id IN ($ph2) GROUP BY act_id, tanggal");
@@ -384,7 +446,11 @@ if ($action === 'refresh') {
     $pdo = ac_pdo();
     if ((int) $pdo->query("SELECT COUNT(*) FROM ins_sync_log WHERE status = 'jalan' AND mulai > NOW() - INTERVAL 15 MINUTE AND mode = 'range'")->fetchColumn() > 0)
         out(['started' => false, 'running' => true]);
-    if ((strtotime($to) - strtotime($from)) / 86400 > 62) { $from = $today; $to = $today; }   // rentang sangat panjang → cukup hari ini; data lama sudah di-backfill
+    // [tersimpan-dulu 07 Des 2026, Mufti] tiap putaran hanya PERUBAHAN: hari ini + kemarin (atribusi 7 hari diperbarui cron 'recent' & 'pekan').
+    // Data lama ditarik ulang hanya kalau diminta dari "Cek data" (cek=1, maks 62 hari).
+    if (empty($in['cek'])) { $kmrn = (new DateTime('now', new DateTimeZone('Asia/Jakarta')))->modify('-1 day')->format('Y-m-d');
+        if ($to < $kmrn) out(['started' => false, 'lama' => true]); if ($from < $kmrn) $from = $kmrn; }
+    elseif ((strtotime($to) - strtotime($from)) / 86400 > 62) fail('Cek data maksimal 62 hari sekali tarik');
     exec('/usr/bin/php /opt/montera-ads/sync-insights.php range ' . escapeshellarg($from) . ' ' . escapeshellarg($to)
         . ' >> ' . escapeshellarg(__DIR__ . '/logs/sync-bg.log') . ' 2>&1 &');
     out(['started' => true, 'from' => $from, 'to' => $to]);
