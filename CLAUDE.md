@@ -106,3 +106,11 @@
 - Pelajaran 07/12: Winning content 1 Agu–6 Des macet "Mengulang akun… 8/17 (3332 dtk)" (Kak Demmy 11:42) — data tersimpan baru mulai 1 Sep (0082 1 Okt) → 43 akun
   ditarik live dari browser 128 hari, 17 akun besar gagal → diulang per akun per hari. Agustus + Sep 0082 di-backfill 13:27–13:45 (0 gagal).
   Tes: /root/tes-ads/tes-ads-cepat.js (jsdom, A lama vs B baru, 19 cek). Rollback /root/rollback-ads-cepat-20261207.sh.
+- WINNING CONTENT = META (Mufti 07/12/2026, lapor Natdil "stitch 01D"): 1 baris = NAMA IKLAN persis (huruf besar/kecil & "- Copy" diabaikan) dari SEMUA akun, per PRODUK
+  — bukan per creative, bukan "mengandung" ("stitch 01D", "stitch 01D B2", "stitch 01D - tofu" = 3 baris). Setara Ads Manager: semua akun, tab Ads, filter nama = persis,
+  7-day click/1-day view, Purchases with shared items. Penjelasan di kaki tabel Winning content (KONTEN_CARA) + sheet "Cara baca" & "Rincian per iklan" (ID iklan) di Excel.
+  Baris yang spend 0 TAPI ada purchase/value (sisa katalog "Katalog (produk tidak dirinci Meta)") WAJIB ikut — dulu dibuang (filter spend > 0):
+  7 hari hilang 51 purchase / Rp3,35 jt, Sep–Nov 172 / Rp11,25 jt; stitch 01D kurang 23 / Rp1.495.420 (iklan katalog 120253847930010255 Selow 0984).
+  Cek 07/12: 33 iklan "stitch 01D*" di 4 akun (HK4, 0984, 0110, 0122) DB = Meta per ad_id; stitch 01D persis = Rp36.168.516 / 3.159 / Rp206.052.811 = Meta;
+  5 konten teratas Excel = Meta. Angka laporan Natdil (Rp8.727.553 / 487 / Rp31.591.389) tidak cocok dengan rentang/akun mana pun di data → bukan dari Excel tools
+  (belum pernah diunduh tim) — kemungkinan export dashboard saat data 1 Agu–6 Des belum lengkap (sebelum backfill 13:45). Rollback /root/rollback-ads-konten-20261207.sh.

@@ -1198,11 +1198,17 @@ function renderTable() {
   renderSel();
 }
 
+// [konten-meta 07 Des 2026, Mufti] cara pengelompokan Winning content (tampil di kaki tabel & sheet "Cara baca" Excel) — setara filter Ads Manager
+const KONTEN_CARA = "Winning content: 1 baris = NAMA IKLAN yang sama persis (huruf besar/kecil & akhiran '- Copy' diabaikan) dari SEMUA akun yang tercentang, per PRODUK. "
+  + "Bukan per creative ID, bukan 'mengandung': 'stitch 01D', 'stitch 01D B2' dan 'stitch 01D - tofu' = 3 baris berbeda. "
+  + "Setara di Ads Manager: pilih semua akun yang sama, tab Ads, filter Nama iklan = nama itu (sama persis), rentang tanggal sama, atribusi 7-day click / 1-day view, kolom Purchases with shared items. "
+  + "Iklan katalog tanpa kode produk dipecah per produk dari breakdown Meta (spend/purchase/value), sisanya baris 'Katalog (produk tidak dirinci Meta)'; iklan bundle dibagi rata. "
+  + "Jumlah semua baris dengan nama yang sama = angka Ads Manager.";
 function renderContent() {
   const ads = ADS.filter(a => scopeOk(a) && qOk(a)), groups = {};
   ads.forEach(a => potongIklan(a).forEach(({ prod, m }) => { const x = (groups[a.ck + "|" + prod] ||= { name: a.name, prod, ads: [], ms: [] }); x.ads.push(a); x.ms.push(m); }));   // [naming-produk] konten + produk (katalog dipecah)
   const rows = Object.values(groups).map(g => ({ ...g, m: sumM(g.ms), accs: [...new Set(g.ads.map(a => a.acc))] }))
-    .filter(g => g.m.spend > 0).sort((x, y) => (y.m.purch ? y.m.roas : -1) - (x.m.purch ? x.m.roas : -1) || y.m.spend - x.m.spend);
+    .filter(g => g.m.spend > 0 || g.m.purch > 0 || g.m.value > 0).sort((x, y) => (y.m.purch ? y.m.roas : -1) - (x.m.purch ? x.m.roas : -1) || y.m.spend - x.m.spend);
   // [urut-konten 04 Des 2026, Mufti] Winning content bisa diurut per kolom (1× tertinggi, 2× terendah, 3× urutan awal = ROAS terbaik); baris total di tfoot tidak ikut
   if (S.sort.n) { const { k, dir } = S.sort, col = MCOLS.find(c => c.k === k), kosong = h => /^\s*(—|–|-)?\s*$/.test(String(h).replace(/<[^>]*>/g, ""));
     const val = g => k === "name" ? g.name : k === "akun" ? g.accs.length : (col ? (kosong(col.c(g.m)) ? null : (x => x === null || x === undefined ? null : +x)(col.x(g.m))) : (g.m[k] ?? null));
@@ -1223,7 +1229,7 @@ function renderContent() {
   tabelObs?.disconnect();
   const senK = $("#tbody tr.lanjut");
   if (senK) { tabelObs = new IntersectionObserver(en => { if (en.some(x => x.isIntersecting)) { tambahBaris(); const n = $("#tbody tr.lanjut"); if (n) { tabelObs.disconnect(); tabelObs.observe(n); } } }, { root: $(".table-wrap"), rootMargin: "400px" }); tabelObs.observe(senK); }
-  $("#tfoot").innerHTML = `<tr><td class="c-chk"></td><td class="c-tog"></td><td class="c-name"><b>${rows.length} konten</b><div class="sub">Konten = nama iklan yang sama di beberapa akun</div></td><td></td><td></td>${mfoot(sumM(rows.map(g => g.m)))}</tr>`;
+  $("#tfoot").innerHTML = `<tr><td class="c-chk"></td><td class="c-tog"></td><td class="c-name"><b>${rows.length} konten</b><div class="sub" title="${esc(KONTEN_CARA)}">1 baris = nama iklan PERSIS sama (semua akun) + produk · ⓘ cara cocokkan ke Ads Manager</div></td><td></td><td></td>${mfoot(sumM(rows.map(g => g.m)))}</tr>`;
   renderSel();
 }
 
@@ -1743,7 +1749,7 @@ function exportData() {
   }
   if (S.view === "content") {
     const g = {}; ADS.filter(a => scopeOk(a) && qOk(a)).forEach(a => potongIklan(a).forEach(({ prod, m, bundle }) => { const x = (g[a.ck + "|" + prod + (bundle ? "|b" : "")] ||= { name: a.name, prod, bundle: !!bundle, ads: [], ms: [] }); x.ads.push(a); x.ms.push(m); }));   // [naming-produk] konten + produk (katalog & bundle dipecah)
-    const list = Object.values(g).map(x => ({ ...x, m: sumM(x.ms) })).filter(x => x.m.spend > 0).sort((a, b) => winScore(b.m) - winScore(a.m));
+    const list = Object.values(g).map(x => ({ ...x, m: sumM(x.ms) })).filter(x => x.m.spend > 0 || x.m.purch > 0 || x.m.value > 0).sort((a, b) => winScore(b.m) - winScore(a.m));   // [konten-meta 07 Des] sisa katalog berpurchase tanpa spend ikut (= Meta)
     return { title: `Winning content · ${rangeText()}`, head: ["Konten", "Produk", "Jumlah akun", "Jumlah iklan", ...mh], kinds: ["txt", "txt", "int", "int", ...mk],
       rows: list.map(x => [x.name, prodTampil(x), new Set(x.ads.map(a => a.acc.id)).size, x.ads.length, ...mv(x.m)]), total: ["TOTAL", "", "", list.reduce((t, x) => t + x.ads.length, 0), ...mv(sumM(list.map(x => x.m)))] };
   }

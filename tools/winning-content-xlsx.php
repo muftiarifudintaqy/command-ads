@@ -74,13 +74,14 @@ function hitung(PDO $db, array $ids, string $d1, string $d2, array $ctx): array 
                 if (isset($o[PL_KATALOG_SISA])) foreach ($sisa as $k => $v) $o[PL_KATALOG_SISA][$k] += $v; else $o[PL_KATALOG_SISA] = $sisa; }
             foreach ($o as $p => $m) $pot[] = [$p, $m, false];
         } else $pot[] = [$prod, $full, false];
+        $GLOBALS['RINCI'][] = [$adId, $acc, $adNm, $campNm, $prod, round($full['spend']), $full['purch'], round($full['value'])];
         foreach ($pot as [$p, $m, $bundle]) {
             $key = $normName($adNm) . '|' . $p . ($bundle ? '|b' : '');
             $x = $g[$key] ?? ['name' => $adNm, 'prod' => $p . ($bundle ? PL_BUNDLE : ''), 'akun' => [], 'iklan' => 0, 'm' => array_fill_keys(array_keys($full), 0.0)];
             $x['akun'][$acc] = 1; $x['iklan']++; foreach ($m as $k => $v) $x['m'][$k] += $v; $g[$key] = $x;
         }
     }
-    $list = array_values(array_filter($g, fn($x) => $x['m']['spend'] > 0));
+    $list = array_values(array_filter($g, fn($x) => $x['m']['spend'] > 0 || $x['m']['purch'] > 0 || $x['m']['value'] > 0));   // [konten-meta 07 Des] sisa katalog berpurchase tanpa spend ikut (= Meta)
     foreach ($list as &$x) $x['d'] = turunan($x['m']); unset($x);
     usort($list, fn($a, $b) => winScore($b['d']) <=> winScore($a['d']));
     return $list;
@@ -146,6 +147,30 @@ foreach ($bagian as $bi => [$judul, $a, $b]) {
         'kurang' => array_map(fn($id) => $namaAkun[$id] . " ({$kurang[$id]})", array_keys($kurang)),
         'contoh' => $bi === 0 ? array_map(fn($x) => ['name' => $x['name'], 'prod' => $x['prod'], 'akun' => array_keys($x['akun']), 'spend' => round($x['m']['spend']), 'purch' => $x['m']['purch'], 'value' => round($x['m']['value']), 'impr' => $x['m']['impr']], $list) : []];
 }
+// [konten-meta 07 Des 2026] sheet Cara baca + Rincian per iklan (rentang Total) → tim bisa mencocokkan per ad_id ke Ads Manager
+$GLOBALS['RINCI'] = []; hitung($db, $ids, $dari, $sampai, $ctx);
+$ws = $wb->createSheet(); $ws->setTitle('Rincian per iklan');
+$ws->setCellValue('A1', "Rincian per iklan · {$bagian[0][0]} · angka per iklan = Ads Manager (filter ID iklan)"); $ws->getStyle('A1')->getFont()->setBold(true);
+$ws->fromArray(['ID iklan', 'Akun', 'Nama iklan', 'Campaign', 'Produk (naming)', 'Amount spent', 'Purchases', 'Purchases conversion value'], null, 'A3');
+$rr = $GLOBALS['RINCI']; usort($rr, fn($a, $b) => strcasecmp($a[2], $b[2]) ?: $b[5] <=> $a[5]);
+$ws->fromArray(array_map(fn($r) => [(string) $r[0], $namaAkun[$r[1]] ?? $r[1], $r[2], $r[3], $r[4], $r[5], $r[6], $r[7]], $rr), null, 'A4', true);
+foreach ($rr as $i => $r) $ws->setCellValueExplicit('A' . ($i + 4), (string) $r[0], \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);   // ID iklan = teks (tidak jadi 1,2E+17)
+$ws->getStyle('A3:H3')->getFont()->setBold(true); $ws->getStyle('F4:F' . (count($rr) + 3))->getNumberFormat()->setFormatCode('"Rp"#,##0'); $ws->getStyle('H4:H' . (count($rr) + 3))->getNumberFormat()->setFormatCode('"Rp"#,##0');
+foreach (['A' => 22, 'B' => 28, 'C' => 40, 'D' => 50, 'E' => 18, 'F' => 15, 'G' => 11, 'H' => 18] as $c => $w) $ws->getColumnDimension($c)->setWidth($w);
+$ws->freezePane('A4'); $ws->setAutoFilter('A3:H' . (count($rr) + 3));
+$ws = $wb->createSheet(); $ws->setTitle('Cara baca');
+foreach ([
+    'CARA BACA WINNING CONTENT',
+    '1 baris = NAMA IKLAN yang sama persis (huruf besar/kecil & akhiran "- Copy" diabaikan) dari SEMUA akun, per PRODUK.',
+    'Bukan per creative ID dan bukan "mengandung": "stitch 01D", "stitch 01D B2", "stitch 01D - tofu" = 3 baris berbeda.',
+    'Setara di Ads Manager: pilih SEMUA akun yang sama, tab Ads, filter Nama iklan = nama itu (sama persis), rentang tanggal sama,',
+    '   atribusi 7-day click / 1-day view, kolom Amount spent, Purchases with shared items, Purchases conversion value (with shared items).',
+    'Produk dari kode di naming (iklan → ad set → campaign). Iklan katalog tanpa kode produk dipecah per produk dari breakdown Meta;',
+    '   sisa yang tidak dirinci Meta = baris "Katalog (produk tidak dirinci Meta)" (bisa spend Rp0 tapi ada purchase). Iklan bundle dibagi rata.',
+    'Jumlah semua baris dengan nama iklan yang sama = angka Ads Manager. Cocokkan per iklan: sheet "Rincian per iklan" (ID iklan).',
+    'Sumber: data tersimpan Meta Ads API per ' . date('d/m/Y H:i', strtotime((string) $jamData)) . ' WIB. Tanggal ≤ 2 hari terakhir masih bisa bertambah sedikit (Meta).',
+] as $i => $t) $ws->setCellValue('A' . ($i + 1), $t);
+$ws->getStyle('A1')->getFont()->setBold(true)->setSize(13); $ws->getColumnDimension('A')->setWidth(140);
 $wb->setActiveSheetIndex(0);
 $tmp = $out . '.tmp.xlsx';
 (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($wb))->save($tmp); rename($tmp, $out); @chmod($out, 0640);
