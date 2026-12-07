@@ -118,6 +118,8 @@ foreach ($ACCS as $acc) {
         }
         foreach ($beda as $t => [$st0, $cat0]) {
             [$st, $cat] = banding($D, $M, $t, $sama3);
+            // H-1/H-2: Meta masih menambah angka (audit 30/11) → tetap beda sesudah tarik ulang = 'belum' (⏳, tanpa WA); malam berikutnya dicek ketat lagi (jendela 7 hari)
+            if ($st === 'beda' && $t >= date('Y-m-d', strtotime('-2 day'))) { $st = 'belum'; $cat = 'Meta masih menambah angka (H-1/H-2): ' . $cat; }
             $tulis($id, $t, $st, $D, $M, $ulangBoleh ? 1 : 0, $st === 'ok' ? "diperbaiki (awal: $cat0)" : $cat);
             if ($st === 'ok') $R['diperbaiki']++; elseif ($st === 'belum') $R['belum'][] = "$acc[name] $t"; else $R['beda'][] = "$acc[name] $t: $cat";
             say("  $acc[name] $t: " . ($st === 'ok' ? "DIPERBAIKI ($cat0)" : strtoupper($st) . " $cat"));

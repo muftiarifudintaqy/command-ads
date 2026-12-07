@@ -123,6 +123,7 @@
    selain itu sync recent tiap 30 mnt (3 hari) & pekan 03:17 (8 hari) tetap jalan.
    Beda → tarik ulang hari itu (sync-insights range --acc) → cek ulang → masih beda = status 'beda' di ins_cocok → dashboard "⚠ belum cocok Meta" + 1 WA Mufti
    (kode gerbang-malam-gagal-YYYYMMDD-ads-meta; gerbang WA maks 1/tanggal). Tanggal belum tersimpan = 'belum', Meta tak terbaca = 'galat'.
+   H-1/H-2 yang masih beda sesudah tarik ulang = 'belum' (⏳ "Meta masih menambah angka", TANPA WA) — dicek ketat lagi malam berikutnya (jendela 7 hari); H-3 ke belakang ketat.
 2. Dashboard: status di samping kotak akun (api action=cocok): "✅ cocok Meta, dicek HH:MM" / "⏳ data belum lengkap (akun, tanggal)" / "⚠ belum cocok Meta (akun, tanggal)";
    catatan per kartu akun; hari ini selalu "angka sementara".
 3. Excel: status + jam export di baris ke-2 SETIAP sheet (browser & tools/winning-content-xlsx.php). Rentang belum lengkap / belum cocok → export browser = konfirmasi PERINGATAN BESAR;
@@ -134,3 +135,5 @@
 5. Tab 🔍 Cek data: tabel kecocokan per akun per hari (hijau cocok · merah beda · abu belum tersimpan · oranye galat · putih belum dicek, rentang ≤ 62 hari),
    klik sel / tombol "⟳ Tarik ulang" = api tarik_ulang (sync-insights range ≤ 31 hari --acc lalu cocok-meta --tanpa-ulang --tanpa-wa, di server).
    Rollback: /root/rollback-ads-cocok-20261207.sh.
+   Cek pertama 07/12 (16:33–17:12, 8 Sep–6 Des = 90 hari × 43 akun = 3.870 akun-hari, level akun & jumlah level iklan): 3.860 cocok langsung, 10 diperbaiki otomatis
+   (semua 6 Des = H-1, spend beda Rp2–109 karena Meta masih menambah; purchase & value sama), 0 tetap beda, 0 galat → 3.870/3.870 cocok Meta.
