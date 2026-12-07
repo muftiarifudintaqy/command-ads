@@ -114,3 +114,23 @@
   Cek 07/12: 33 iklan "stitch 01D*" di 4 akun (HK4, 0984, 0110, 0122) DB = Meta per ad_id; stitch 01D persis = Rp36.168.516 / 3.159 / Rp206.052.811 = Meta;
   5 konten teratas Excel = Meta. Angka laporan Natdil (Rp8.727.553 / 487 / Rp31.591.389) tidak cocok dengan rentang/akun mana pun di data → bukan dari Excel tools
   (belum pernah diunduh tim) — kemungkinan export dashboard saat data 1 Agu–6 Des belum lengkap (sebelum backfill 13:45). Rollback /root/rollback-ads-konten-20261207.sh.
+
+## PENGAMAN PERMANEN ANGKA ADS = META (Mufti 07/12/2026, WAJIB SELAMANYA — semua halaman & export)
+1. tools/cocok-meta.php = SATU pengecek: DB vs Meta API per AKUN per HARI untuk spend, purchase, purchase value (7-day click / 1-day view, purchase "with shared items"),
+   di 2 level: total akun (ins_account, aturan sheet metrics_akun) DAN jumlah level iklan (SUM ins_ad = dasar tabel iklan/Winning content/Excel).
+   Permintaan & rumus Meta = fungsi sync-insights.php itu sendiri (dimuat dari file — ubah sync = pengecek ikut). Sama = spend & value dibulatkan rupiah, purchase persis.
+   Cron /etc/cron.d/montera-ads-cocok: 02:00 "malam" = 7 hari terakhir + 1 bulan acak dalam 90 hari; 06:20 tarik ulang H-3..H-1 lalu cek (tanpa WA);
+   selain itu sync recent tiap 30 mnt (3 hari) & pekan 03:17 (8 hari) tetap jalan.
+   Beda → tarik ulang hari itu (sync-insights range --acc) → cek ulang → masih beda = status 'beda' di ins_cocok → dashboard "⚠ belum cocok Meta" + 1 WA Mufti
+   (kode gerbang-malam-gagal-YYYYMMDD-ads-meta; gerbang WA maks 1/tanggal). Tanggal belum tersimpan = 'belum', Meta tak terbaca = 'galat'.
+2. Dashboard: status di samping kotak akun (api action=cocok): "✅ cocok Meta, dicek HH:MM" / "⏳ data belum lengkap (akun, tanggal)" / "⚠ belum cocok Meta (akun, tanggal)";
+   catatan per kartu akun; hari ini selalu "angka sementara".
+3. Excel: status + jam export di baris ke-2 SETIAP sheet (browser & tools/winning-content-xlsx.php). Rentang belum lengkap / belum cocok → export browser = konfirmasi PERINGATAN BESAR;
+   Excel CLI DITOLAK (exit 3) kecuali --paksa (lalu "⚠⚠ ANGKA BELUM FINAL" merah besar di setiap sheet).
+4. TIDAK ADA baris yang dibuang karena spend 0 / status iklan (ditolak, diarsip, dihapus) / akun bermasalah: sinkron level iklan tanpa filter status; Winning content & Excel
+   menyimpan baris spend 0 yang ada purchase/value; akun tanpa akses tetap tampil dari data tersimpan. Gerbang malam: /root/tes-ads/jalankan-angka.sh (gerbang-malam.sh, F;
+   gagal = WA ringkas TANPA rollback): cek statis + Excel bulan lalu = SUM ins_ad + jsdom (Winning content/Rekap harian = DB, semua iklan & akun termuat).
+   Rollback otomatis ADS ke 02/12 di gerbang-malam.sh DIMATIKAN 07/12 (akan menimpa perubahan 04/12 & 07/12).
+5. Tab 🔍 Cek data: tabel kecocokan per akun per hari (hijau cocok · merah beda · abu belum tersimpan · oranye galat · putih belum dicek, rentang ≤ 62 hari),
+   klik sel / tombol "⟳ Tarik ulang" = api tarik_ulang (sync-insights range ≤ 31 hari --acc lalu cocok-meta --tanpa-ulang --tanpa-wa, di server).
+   Rollback: /root/rollback-ads-cocok-20261207.sh.

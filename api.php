@@ -455,6 +455,55 @@ if ($action === 'refresh') {
         . ' >> ' . escapeshellarg(__DIR__ . '/logs/sync-bg.log') . ' 2>&1 &');
     out(['started' => true, 'from' => $from, 'to' => $to]);
 }
+/* [cocok-meta 07 Des 2026, Mufti] status ANGKA = META untuk rentang: per akun tanggal beda (⚠ tetap beda sesudah tarik ulang), belum tersimpan (⏳),
+   galat baca Meta, belum dicek; hasil tools/cocok-meta.php (cron 02:00 7 hari + 1 bulan acak, tabel ins_cocok). Hari ini selalu "sementara". */
+if ($action === 'cocok') {
+    $from = (string) ($in['from'] ?? ''); $to = (string) ($in['to'] ?? '');
+    if (!ins_date($from) || !ins_date($to) || $from > $to) fail('Tanggal tidak valid');
+    $pdo = ac_pdo(); $ids = ins_ids($C); $ph = implode(',', array_fill(0, count($ids), '?'));
+    $today = (new DateTime('now', new DateTimeZone('Asia/Jakarta')))->format('Y-m-d');
+    $sampai = min($to, date('Y-m-d', strtotime($today . ' -1 day')));
+    $nama = array_combine($ids, array_column($C['accounts'], 'name')); $o = []; $dicek = null; $n = 0;
+    if ($from <= $sampai) {
+        $hari = []; for ($d = $from; $d <= $sampai; $d = date('Y-m-d', strtotime($d . ' +1 day'))) $hari[] = $d; $n = count($hari);
+        $q = $pdo->prepare("SELECT act_id, tanggal FROM ins_cover WHERE tanggal BETWEEN ? AND ? AND act_id IN ($ph)"); $q->execute(array_merge([$from, $sampai], $ids));
+        $cov = []; foreach ($q->fetchAll(PDO::FETCH_NUM) as [$a, $t]) $cov[$a][$t] = 1;
+        $ck = [];
+        try { $q = $pdo->prepare("SELECT act_id, tanggal, status, dicek_at, catatan FROM ins_cocok WHERE tanggal BETWEEN ? AND ? AND act_id IN ($ph)"); $q->execute(array_merge([$from, $sampai], $ids));
+              foreach ($q->fetchAll() as $r) { $ck[$r['act_id']][$r['tanggal']] = $r; if (!$dicek || $r['dicek_at'] > $dicek) $dicek = $r['dicek_at']; } } catch (Throwable $e) { }
+        $matriks = !empty($in['matriks']) && $n <= 62;
+        foreach ($ids as $id) {
+            $x = ['nama' => $nama[$id], 'beda' => [], 'belum' => [], 'galat' => [], 'belum_dicek' => [], 'ok' => 0];
+            foreach ($hari as $t) {
+                $c = $ck[$id][$t] ?? null;
+                if (empty($cov[$id][$t])) $x['belum'][] = $t;
+                elseif (!$c) $x['belum_dicek'][] = $t;
+                elseif ($c['status'] === 'ok') $x['ok']++;
+                elseif ($c['status'] === 'beda') $x['beda'][] = $t;
+                elseif ($c['status'] === 'galat') $x['galat'][] = $t;
+                else $x['belum'][] = $t;
+                if ($matriks) $x['hari'][$t] = empty($cov[$id][$t]) ? 'belum' : ($c['status'] ?? 'tanpa');
+            }
+            $o[$id] = $x;
+        }
+    }
+    out(['dari' => $from, 'sampai' => $sampai, 'hari' => $n, 'hari_ini' => $to >= $today, 'dicek' => $dicek, 'akun' => (object) $o]);
+}
+/* [cocok-meta 07 Des] tombol "Tarik ulang" di Cek data: tarik ulang akun × rentang (≤ 31 hari) dari Meta di SERVER lalu cek ulang kecocokan (tanpa WA) */
+if ($action === 'tarik_ulang') {
+    $act = (string) ($in['act'] ?? ''); $from = (string) ($in['from'] ?? ''); $to = (string) ($in['to'] ?? '');
+    if (!in_array($act, ins_ids($C), true) || !ins_date($from) || !ins_date($to) || $from > $to) fail('Akun / tanggal tidak valid');
+    if ((strtotime($to) - strtotime($from)) / 86400 > 30) fail('Tarik ulang maksimal 31 hari sekali');
+    $kunci = '/tmp/ads-tarik-ulang-' . $act . '.lock';
+    if (is_file($kunci) && filemtime($kunci) > time() - 900) out(['started' => false, 'running' => true]);
+    @touch($kunci);
+    $t = __DIR__ . '/tools/';
+    exec('(/usr/bin/php ' . escapeshellarg($t . 'sync-insights.php') . ' range ' . escapeshellarg($from) . ' ' . escapeshellarg($to) . ' --acc=' . escapeshellarg($act)
+        . '; /usr/bin/php ' . escapeshellarg($t . 'cocok-meta.php') . ' range ' . escapeshellarg($from) . ' ' . escapeshellarg($to) . ' --acc=' . escapeshellarg($act) . ' --tanpa-ulang --tanpa-wa'
+        . '; rm -f ' . escapeshellarg($kunci) . ') >> ' . escapeshellarg(__DIR__ . '/logs/sync-bg.log') . ' 2>&1 &');
+    @file_put_contents(__DIR__ . '/logs/actions.log', json_encode(['t' => date('c'), 'user' => $_SESSION['ac_user'] ?? '', 'tarik_ulang' => [$act, $from, $to]]) . "\n", FILE_APPEND | LOCK_EX);
+    out(['started' => true]);
+}
 /* status sync per akun: dipakai untuk polling tombol refresh & popup badge (log: waktu, jumlah baris, error) */
 if ($action === 'sync_status') {
     $pdo = ac_pdo(); $ids = ins_ids($C); $ph = implode(',', array_fill(0, count($ids), '?'));

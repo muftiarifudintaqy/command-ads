@@ -114,6 +114,20 @@ for ($m = substr($dari, 0, 7); $m <= substr($sampai, 0, 7); $m = date('Y-m', str
     $bagian[] = [$BLN[(int) substr($m, 5)] . ' ' . substr($m, 0, 4) . ($a !== $m . '-01' || $b !== date('Y-m-t', strtotime($m . '-01')) ? ' (' . (int) substr($a, 8) . '–' . (int) substr($b, 8) . ')' : ''), $a, $b];
 }
 
+// [cocok-meta 07 Des 2026, Mufti] status angka = Meta untuk rentang (ins_cocok + ins_cover). Belum lengkap / beda → DITOLAK kecuali --paksa (peringatan besar di sheet).
+$sd = min($sampai, date('Y-m-d', strtotime('-1 day'))); [$nH, $kurangT] = cakupan($db, $ids, $dari, $sd);
+$ck = []; try { $q = $db->prepare("SELECT status, COUNT(*) n, MAX(dicek_at) j FROM ins_cocok WHERE tanggal BETWEEN ? AND ? GROUP BY status"); $q->execute([$dari, $sd]); foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $ck[$r['status']] = $r; } catch (Throwable $e) { }
+$q = $db->prepare("SELECT act_id, GROUP_CONCAT(DATE_FORMAT(tanggal, '%d/%m') ORDER BY tanggal) FROM ins_cocok WHERE tanggal BETWEEN ? AND ? AND status IN ('beda','galat') GROUP BY act_id"); $q->execute([$dari, $sd]);
+$bedaT = []; foreach ($q->fetchAll(PDO::FETCH_NUM) as [$a, $t]) $bedaT[] = ($namaAkun[$a] ?? $a) . " ($t)";
+$dicekN = array_sum(array_map(fn($r) => (int) $r['n'], $ck)); $harusN = $nH * count($ids);
+$jamCek = max(array_map(fn($r) => (string) $r['j'], $ck ?: [['j' => '']]));
+if ($kurangT) $STATUS = '⏳ DATA BELUM LENGKAP: ' . implode(', ', array_map(fn($id) => $namaAkun[$id] . " ({$kurangT[$id]} hari)", array_keys($kurangT)));
+elseif ($bedaT) $STATUS = '⚠ BELUM COCOK META: ' . implode('; ', $bedaT);
+elseif ($dicekN < $harusN) $STATUS = '✅ cocok Meta untuk ' . number_format($dicekN, 0, ',', '.') . ' dari ' . number_format($harusN, 0, ',', '.') . ' akun-hari yang sudah dicek otomatis' . ($jamCek ? ' (terakhir ' . date('d/m H:i', strtotime($jamCek)) . ')' : '') . ', sisanya belum dicek';
+else $STATUS = '✅ cocok Meta (semua akun-hari dicek, terakhir ' . date('d/m H:i', strtotime($jamCek)) . ')';
+$GAGAL = $kurangT || $bedaT;
+if ($GAGAL && !in_array('--paksa', $argv, true)) { fwrite(STDERR, "DITOLAK: $STATUS\nTarik ulang dulu (Cek data / sync-insights range) atau pakai --paksa (peringatan besar ditulis di Excel).\n"); exit(3); }
+$STATUS .= ' · diexport ' . date('d/m/Y H:i') . ' WIB';
 $wb = new \PhpOffice\PhpSpreadsheet\Spreadsheet(); $wb->removeSheetByIndex(0);
 $ringkas = []; $jamData = $db->query("SELECT MAX(ditarik_at) FROM ins_cover")->fetchColumn();
 foreach ($bagian as $bi => [$judul, $a, $b]) {
@@ -124,6 +138,8 @@ foreach ($bagian as $bi => [$judul, $a, $b]) {
     $ket = "Data tersimpan (Meta Ads API) per " . date('d/m/Y H:i', strtotime((string) $jamData)) . " WIB · " . count($list) . " konten · semua akun · urut paling winning";
     if ($kurang) $ket .= " · BELUM LENGKAP: " . implode(', ', array_map(fn($id) => $namaAkun[$id] . " ({$kurang[$id]} hari)", array_keys($kurang)));
     $ws->setCellValue('A2', $ket); $ws->getStyle('A2')->getFont()->setItalic(true)->setSize(10);
+    $ws->setCellValue('A3', ($GAGAL ? '⚠⚠ ANGKA BELUM FINAL — ' : '') . $STATUS);   // [cocok-meta 07 Des] status angka = Meta + jam export di setiap sheet
+    $ws->getStyle('A3')->getFont()->setBold(true)->setSize($GAGAL ? 14 : 10)->getColor()->setRGB($GAGAL ? 'D01C39' : '1E8E3E');
     $head = array_merge(['Konten', 'Produk', 'Jumlah akun', 'Jumlah iklan'], array_column(KOLOM, 0));
     $ws->fromArray($head, null, 'A4');
     $baris = 5; $data = [];
@@ -143,7 +159,7 @@ foreach ($bagian as $bi => [$judul, $a, $b]) {
     $ws->getColumnDimension('A')->setWidth(48); $ws->getColumnDimension('B')->setWidth(22); $ws->getColumnDimension('C')->setWidth(11); $ws->getColumnDimension('D')->setWidth(11);
     $ws->getRowDimension(4)->setRowHeight(32); $ws->freezePane('C5'); $ws->setAutoFilter("A4:{$kol}" . ($baris - 1));
     $t = jumlah($list);
-    $ringkas[] = ['sheet' => $judul, 'dari' => $a, 'sampai' => $b, 'konten' => count($list), 'iklan' => array_sum(array_column($list, 'iklan')), 'spend' => round($t['spend']), 'purch' => $t['purch'], 'value' => round($t['value']),
+    $ringkas[] = ['status' => $STATUS, 'sheet' => $judul, 'dari' => $a, 'sampai' => $b, 'konten' => count($list), 'iklan' => array_sum(array_column($list, 'iklan')), 'spend' => round($t['spend']), 'purch' => $t['purch'], 'value' => round($t['value']),
         'kurang' => array_map(fn($id) => $namaAkun[$id] . " ({$kurang[$id]})", array_keys($kurang)),
         'contoh' => $bi === 0 ? array_map(fn($x) => ['name' => $x['name'], 'prod' => $x['prod'], 'akun' => array_keys($x['akun']), 'spend' => round($x['m']['spend']), 'purch' => $x['m']['purch'], 'value' => round($x['m']['value']), 'impr' => $x['m']['impr']], $list) : []];
 }

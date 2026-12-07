@@ -516,6 +516,34 @@ async function muatStatusTotal() {
     el.querySelector(".st-tombol").onclick = () => { const p = el.querySelector(".st-panel"); p.hidden = !p.hidden; };
   } catch (e) { /* kotak status tidak boleh mengganggu halaman */ }
 }
+// [cocok-meta 07 Des 2026, Mufti — PENGAMAN PERMANEN] status ANGKA = META untuk rentang yang tampil (tools/cocok-meta.php → api cocok):
+// "✅ cocok Meta, dicek HH:MM" · "⏳ data belum lengkap (akun X, tanggal Y)" · "⚠ belum cocok Meta (akun X, tanggal Y)". Dipakai juga di Excel & Cek data.
+let COCOK = null;
+const tglPendek = d => new Date(d + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+const daftarTgl = L => L.length > 3 ? `${tglPendek(L[0])}–${tglPendek(L[L.length - 1])} (${L.length} hari)` : L.map(tglPendek).join(", ");
+function cocokRingkas(accs) {   // → {jenis: ok|belum|beda|galat|tanpa, teks}
+  if (!COCOK || COCOK.dari !== S.from) return { jenis: "tanpa", teks: "⏳ status cocok Meta dimuat…" };
+  const A = (accs || scopedAccounts()).map(a => COCOK.akun?.[a.id]).filter(Boolean);
+  const pilih = k => A.filter(x => x[k]?.length).map(x => `${x.nama} (${daftarTgl(x[k])})`);
+  const jam = COCOK.dicek ? new Date(COCOK.dicek.replace(" ", "T") + "+07:00").toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: WIB }) : "";
+  const hi = COCOK.hari_ini ? " · hari ini angka sementara" : "";
+  const beda = pilih("beda"), galat = pilih("galat"), belum = pilih("belum"), tanpa = pilih("belum_dicek");
+  if (beda.length) return { jenis: "beda", teks: `⚠ belum cocok Meta: ${beda.slice(0, 3).join("; ")}${beda.length > 3 ? ` +${beda.length - 3} akun` : ""}` };
+  if (belum.length) return { jenis: "belum", teks: `⏳ data belum lengkap: ${belum.slice(0, 3).join("; ")}${belum.length > 3 ? ` +${belum.length - 3} akun` : ""}` };
+  if (galat.length) return { jenis: "galat", teks: `⚠ Meta tidak bisa dibaca: ${galat.slice(0, 3).join("; ")}` };
+  if (!COCOK.hari) return { jenis: "ok", teks: `⏳ hari ini: angka sementara (dicek tiap malam)` };
+  if (tanpa.length) return { jenis: "tanpa", teks: `✅ cocok Meta${jam ? `, dicek ${jam}` : ""} · ${tanpa.length} akun ada tanggal belum dicek otomatis${hi}` };
+  return { jenis: "ok", teks: `✅ cocok Meta, dicek ${jam}${hi}` };
+}
+async function muatCocok() {
+  try { const j = await api("cocok", { from: S.from, to: S.to, matriks: S.view === "check" }); if (!j || j.error) return; COCOK = j; COCOK._mx = !!(S.view === "check"); } catch (e) { return; }
+  try { renderCocok(); renderAccounts(); if (S.view === "check") renderTable(); } catch (e) { }
+}
+function renderCocok() {
+  let el = $("#cocokMeta");
+  if (!el) { const sa = $("#statusAkun"); if (!sa) return; sa.insertAdjacentHTML("afterend", '<span class="status-akun" id="cocokMeta"></span>'); el = $("#cocokMeta"); }
+  const r = cocokRingkas(); el.className = "status-akun " + (r.jenis === "ok" ? "ok" : "cek") + (r.jenis === "beda" ? " beda" : ""); el.textContent = r.teks; el.title = r.teks + "\nRincian per akun per hari: tab 🔍 Cek data";
+}
 let ulangKe = 0, ulangTimer = null;
 function jadwalUlang() {   // [akses-kuning 29 Okt] akun "sementara" dicoba ulang diam-diam tiap 60 dtk, maks 3x per muat
   clearTimeout(ulangTimer);
@@ -585,7 +613,7 @@ async function loadAll(withStructure) {   // withStructure=true (Shift+klik sync
   S.lastSync = new Date(); S.busy = false; S.fromCache = false; S.syncSec = sec();
   S.memuatPeriode = false; document.body.classList.remove("memuat");
   const tR = performance.now(); setLoading(""); render(); UKUR.render = performance.now() - tR;
-  kirimUkur(t0); saveCache(); jadwalUlang(); muatStatusAkun(); muatStatusTotal();
+  kirimUkur(t0); saveCache(); jadwalUlang(); muatStatusAkun(); muatStatusTotal(); muatCocok();   // [cocok-meta 07 Des]
   if (S.antre) { S.antre = false; S.memuatPeriode = true; document.body.classList.add("memuat"); render(); loadAll(false); }
 }
 // [galat 19 Nov, Mufti] error JavaScript di browser dicatat ke server (ukur-muat.jsonl, ver "galat") — sumber error yang sebenarnya, bukan tebakan
@@ -957,6 +985,7 @@ function accNote(a) {
   const sementara = !VALID_SD || S.to > VALID_SD;
   return [luar ? `<b>☐ Tidak dicentang</b> — tidak ikut Total` : "", S.acc === a.id && !luar ? `<b>Sedang dibuka</b> (bingkai biru)` : "",
     gbTahanAkun(a.id) ? `⏳ Sedang dicek` : sementara ? `⏳ ${GB_ADMIN ? "Angka sementara" : "Sedang dicek (angka sementara)"}${jam ? ` · data terakhir ${jam}` : ""}${GB_ADMIN ? " — belum dicocokkan ke Meta" : ""}` : (jam ? `✅ Valid · data terakhir ${jam}` : ""),
+    (x => x?.beda?.length ? `<b style="color:#b91c1c">⚠ belum cocok Meta: ${daftarTgl(x.beda)}</b>` : x?.belum?.length ? `⏳ data belum lengkap: ${daftarTgl(x.belum)}` : "")(COCOK && COCOK.dari === S.from ? COCOK.akun?.[a.id] : null),   // [cocok-meta 07 Des]
     GB_ADMIN && GB_TAHAN[a.id] && S.from <= GB_TAHAN[a.id] && GB_TAHAN[a.id] <= S.to ? `<b style="color:#b91c1c">❌ Gagal cek ${GB_TAHAN[a.id].split("-").reverse().join("/")} (tim melihat "sedang dicek")</b>` : ""].filter(Boolean).join("<br>");
 }
 function accCard(sum, sub, m, extra, sel, attr, live, err, warn, catatan, luar) {
@@ -1163,6 +1192,7 @@ function tambahBaris() {
   if (!tabelSisa.list.length) sen?.remove(); else sen.querySelector("td").textContent = `Memuat ${tabelSisa.list.length} baris lagi saat di-scroll…`;
 }
 function renderTable() {
+  { const mx = $("#cocokMatriks"); if (mx && S.view !== "check") mx.hidden = true; }   // [cocok-meta 07 Des]
   if (!S.lastSync || S.memuatPeriode) { if (!$("#tbody tr.skel")) { $("#thead").innerHTML = ""; $("#tbody").innerHTML = skeletonRows(8); $("#tfoot").innerHTML = ""; } return; }
   if (S.view === "content") { renderContent(); return gbMask(); }   // [gerbang 28 Nov]
   if (S.view === "daily") { renderDaily(); return gbMask(); }
@@ -1252,6 +1282,34 @@ function renderDaily() {
   renderSel();
 }
 
+// [cocok-meta 07 Des 2026, Mufti] Cek data: kecocokan DB vs Meta per akun per hari (hijau ok · merah beda · abu belum tersimpan · oranye galat · putih belum dicek)
+function renderMatriks(accs) {
+  let box = $("#cocokMatriks");
+  if (!box) { $("#tableWrap").insertAdjacentHTML("afterend", '<div id="cocokMatriks" class="cocok-matriks"></div>'); box = $("#cocokMatriks"); }
+  box.hidden = false;
+  if (!COCOK || COCOK.dari !== S.from || !Object.values(COCOK.akun || {}).some(x => x.hari)) {
+    box.innerHTML = !COCOK ? '<p class="sub">Memuat tabel kecocokan per hari…</p>' : COCOK.hari > 62 ? '<p class="sub">Tabel kecocokan per hari: pilih rentang ≤ 62 hari.</p>'
+      : !COCOK.hari ? '<p class="sub">Hari ini: angka sementara, dicek otomatis tiap malam 02:00.</p>' : '<p class="sub">Memuat tabel kecocokan per hari…</p>';
+    if (COCOK && COCOK.dari === S.from && COCOK.hari > 0 && COCOK.hari <= 62 && !COCOK._mx) muatCocok();   // sekali minta matriks (tanpa loop)
+    return; }
+  const hari = Object.keys(Object.values(COCOK.akun).find(x => x.hari)?.hari || {}).sort();
+  const W = { ok: ["#1e8e3e", "cocok Meta"], beda: ["#d01c39", "BEDA dengan Meta sesudah tarik ulang"], belum: ["#9aa0a6", "belum tersimpan"], galat: ["#e37400", "Meta tidak bisa dibaca"], tanpa: ["#ffffff", "belum dicek"] };
+  const jam = COCOK.dicek ? `dicek terakhir ${COCOK.dicek.slice(0, 16)} WIB` : "belum pernah dicek";
+  box.innerHTML = `<div class="cm-judul"><b>Kecocokan dengan Meta per akun per hari</b> <span class="sub">(spend · purchase · purchase value, 7-day click / 1-day view; level akun & jumlah level iklan) · ${jam} · cron tiap malam 02:00</span></div>
+    <div class="cm-leg">${Object.entries(W).map(([k, [w, t]]) => `<span><i style="background:${w}"></i>${t}</span>`).join("")}</div>
+    <div class="cm-scroll"><table class="cm"><thead><tr><th>Akun</th>${hari.map(d => `<th title="${d}">${+d.slice(8)}</th>`).join("")}<th></th></tr></thead><tbody>${accs.map(a => { const x = COCOK.akun[a.id]; if (!x) return "";
+      return `<tr><td class="cm-nm">${esc(a.name)}</td>${hari.map(d => { const st = x.hari?.[d] || "tanpa"; return `<td class="cm-c" style="background:${W[st][0]}" title="${esc(a.name)} · ${d}: ${W[st][1]}${st !== "ok" ? " — klik untuk tarik ulang" : ""}" data-tarik="${a.id}" data-tgl="${d}"></td>`; }).join("")}
+        <td><button class="cm-btn" data-tarik="${a.id}" data-tgl="semua" title="Tarik ulang ${esc(a.name)} ${rangeText()} dari Meta (di server, maks 31 hari) lalu cek ulang">⟳ Tarik ulang</button></td></tr>`; }).join("")}</tbody></table></div>`;
+}
+document.addEventListener("click", async e => {   // [cocok-meta 07 Des] tarik ulang dari tabel kecocokan
+  const b = e.target.closest?.("[data-tarik]"); if (!b || !b.closest("#cocokMatriks")) return;
+  const semua = b.dataset.tgl === "semua", dari = semua ? S.from : b.dataset.tgl, ke = semua ? (S.to >= TODAY ? addDays(TODAY, -1) : S.to) : b.dataset.tgl;
+  const nm = ACCOUNTS.find(a => a.id === b.dataset.tarik)?.name || b.dataset.tarik;
+  if (!confirm(`Tarik ulang ${nm} ${fmtD(dari)} – ${fmtD(ke)} dari Meta lalu cek ulang?\n(jalan di server ±1–5 menit; halaman tetap bisa dipakai)`)) return;
+  try { const j = await api("tarik_ulang", { act: b.dataset.tarik, from: dari, to: ke }); if (j.error) throw new Error(j.error.message);
+    setLoading(j.running ? `Tarik ulang ${nm} masih berjalan…` : `Tarik ulang ${nm} berjalan di server — tabel diperbarui otomatis`); setTimeout(() => setLoading(""), 6000);
+    setTimeout(() => { loadAll(false); }, 90000); } catch (x) { alert("Tarik ulang gagal: " + x.message); }
+});
 function renderCheck() {   // bandingkan 3 sumber spend dari Meta API supaya bisa dicocokkan dengan Ads Manager / sheet
   const sumD = days => RANGE.reduce((t, d) => t + (days[d]?.[0] || 0), 0);
   const accs = scopedAccounts();
@@ -1272,6 +1330,7 @@ function renderCheck() {   // bandingkan 3 sumber spend dari Meta API supaya bis
       <td class="num ${Math.abs(diff) >= 1 ? "bad" : "good"}">${Math.abs(diff) >= 1 ? rp(diff) : "cocok"}</td>
       <td>${a.spendSrc === "campaign" ? "Campaign Active+Paused" : "Level akun"}</td><td class="num">${num(m.purch)}</td><td class="num">${rp(m.value)}</td></tr>`;
   }).join("");
+  renderMatriks(accs);   // [cocok-meta 07 Des]
   $("#tfoot").innerHTML = `<tr><td class="c-chk"></td><td class="c-tog"></td><td class="c-name"><b>Total ${accs.length} akun</b><div class="sub">${rangeText()}</div></td><td class="num"><b>${rp(T[0])}</b></td><td class="num"><b>${rp(T[1])}</b></td><td class="num"><b>${rp(T[2])}</b></td><td class="num"><b>${rp(T[0] - T[1])}</b></td><td></td><td class="num"><b>${num(T[3])}</b></td><td class="num"><b>${rp(T[4])}</b></td></tr>`;
   renderSel();
 }
@@ -1815,7 +1874,8 @@ function buildSheet(XLSX, d, title) {
     : (!VALID_SD || S.to > VALID_SD)
     ? ` · ⏳ BELUM VALID: ${VALID_SD ? "data setelah " + VALID_SD.split("-").reverse().join("/") + " belum lolos cek akun Meta" : "status validasi belum terbaca"}`
     : ` · ✅ valid: cek akun Meta OK s/d ${VALID_SD.split("-").reverse().join("/")} (H-1 toleransi ≤ 0,1%)`;   // [21 Nov] dulu ditulis "selisih 0", padahal cek pagi bertoleransi
-  const aoa = [[title], [(d.title || "") + stV], d.head, ...d.rows, ...(d.total ? [d.total] : [])];
+  const ck = cocokRingkas(), jamX = new Date().toLocaleString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: WIB });   // [cocok-meta 07 Des]
+  const aoa = [[title], [(d.title || "") + stV + ` · ${ck.teks} · diexport ${jamX} WIB`], d.head, ...d.rows, ...(d.total ? [d.total] : [])];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   const enc = (r, c) => XLSX.utils.encode_cell({ r, c });
   const set = (r, c, s) => { const a = enc(r, c); if (!ws[a]) ws[a] = { t: "s", v: "" }; ws[a].s = s; if (s.numFmt && ws[a].t === "n") ws[a].z = s.numFmt; };
@@ -1938,6 +1998,8 @@ async function doExport(target, btn, mode) {   // mode: "xlsx" (default) atau "g
       await setRange(dari, kmr, dari === kmr ? "yesterday" : "custom");
     }
     if (S.view === "daily" && QSET) await siapkanHarian(ADS.filter(a => scopeOk(a) && qOk(a)));   // [cepat] rekap harian dengan pencarian butuh rincian harian
+    { await muatCocok(); const ck = cocokRingkas(gbAkun);   // [cocok-meta 07 Des 2026, Mufti] export rentang yang belum lengkap / belum cocok Meta = peringatan besar
+      if (["belum", "beda", "galat"].includes(ck.jenis) && !confirm(`⚠⚠ PERINGATAN — ANGKA BELUM FINAL ⚠⚠\n\n${ck.teks}\n\nExcel akan berbeda dengan Ads Manager untuk akun/tanggal itu. Status ini ikut tertulis di baris ke-2 setiap sheet.\n\nTetap export?`)) throw new Error("Export dibatalkan."); }
     const { sheets, tag, viewName, fileTag } = collectExport(target);
     if (mode === "gsheet") {
       const payload = { title: `Montera Ads · ${tag} · ${viewName} · ${rangeText()}`, sheets: sheets.map(({ name, d }) => ({
