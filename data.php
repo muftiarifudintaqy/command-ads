@@ -208,12 +208,17 @@ if ($sheetAda) {
     $ME = []; foreach ($q->fetchAll() as $r) $ME[$r['tanggal']] = $r;
 }
 
+/* [11 Des 2026, Mufti 106b] Cost & ROAS Shopee = API Shopee Ads 2036695 (SAMA dengan Laporan ERP); isian tim di sheet = pembanding (tampil kecil kalau beda).
+   Berkas dari /opt/montera-status/shopee_ads_harian.php (cron 10 mnt). Input Shopee tetap menampilkan isian tim. */
+$SAPI = (json_decode((string)@file_get_contents('/var/lib/montera-ads/shopee-ads-api.json'), true) ?: [])['data'][$merk] ?? [];
 $HARI = []; $TOT = ['sc' => 0, 'so' => 0, 'sp' => 0, 'mc' => 0, 'mo' => 0, 'mp' => 0, 'ma' => 0, 'ca' => 0, 'n' => 0];
 for ($d = 1; $d <= $jml; $d++) {
     $t = sprintf('%04d-%02d-%02d', $th, $bl, $d); $s = $SH[$t] ?? []; $m = $ME[$t] ?? [];
     if ($t >= date('Y-m-d')) $s = $m = [];   // [h1-sheet 22 Okt] laporan = data s/d KEMARIN; baris hari ini & depan kosong
     $r = ['t' => $t, 'sc' => (float)($s['cost'] ?? 0), 'so' => (float)($s['omset'] ?? 0), 'sp' => (float)($s['pesanan'] ?? 0), 'sr' => (isset($s['roas']) && $s['roas'] !== null) ? (float)$s['roas'] : null,
           'mc' => (float)($m['s'] ?? 0), 'mo' => (float)($m['o'] ?? 0), 'mp' => (float)($m['p'] ?? 0), 'ma' => (float)($m['a'] ?? 0)];
+    $r['st'] = null; $ap = $t < date('Y-m-d') ? ($SAPI[$t] ?? null) : null;
+    if ($ap && $ap['cost'] > 0) { if (abs($r['sc'] - $ap['cost']) >= 1 && $r['sc'] > 0) $r['st'] = $r['sc']; $r['sc'] = (float)$ap['cost']; $r['sr'] = $ap['gmv'] / $ap['cost']; }
     $r['ca'] = $r['sc'] + $r['mc']; $r['isi'] = ($r['sc'] || $r['so'] || $r['mc']);
     $HARI[$t] = $r;
     if ($r['isi']) { foreach (['sc', 'so', 'sp', 'mc', 'mo', 'mp', 'ma', 'ca'] as $k) $TOT[$k] += $r[$k]; $TOT['n']++; }
@@ -224,6 +229,11 @@ require_once __DIR__ . '/gerbang_lib.php';
 $gbAdm = gb_admin(); $gbSd = min($akhir, date('Y-m-d', strtotime('-1 day')));
 $gbSv = $awal <= $gbSd ? gb_dv()->status(['order', 'omzet', 'iklan'], $awal, $gbSd) : ['valid' => true, 'tingkat' => 'valid', 'alasan' => [], 'dicek' => ''];
 $gbSet = $gbAdm || $awal > $gbSd ? [] : array_fill_keys(gb_dv()->tanggal_gagal(['order', 'omzet', 'iklan'], $awal, $gbSd), true);
+/* [11 Des 2026, Mufti] baris ditahan WAJIB menampilkan ALASAN singkat; total bulan TETAP tampil (tanpa tanggal yang ditahan) + catatan. */
+$gbAlasan = $gbSet ? gb_alasan_tanggal(array_keys($gbSet), $merk) : [];
+if ($gbSet) { $TOT = ['sc' => 0, 'so' => 0, 'sp' => 0, 'mc' => 0, 'mo' => 0, 'mp' => 0, 'ma' => 0, 'ca' => 0, 'n' => 0];
+    foreach ($HARI as $r_) if ($r_['isi'] && !isset($gbSet[$r_['t']])) { foreach (['sc', 'so', 'sp', 'mc', 'mo', 'mp', 'ma', 'ca'] as $k) $TOT[$k] += $r_[$k]; $TOT['n']++; } }
+$gbTglTeks = implode(', ', array_map(fn($t) => (int)substr($t, 8, 2) . ' ' . substr($NB[$bl] ?? '', 0, 3), array_keys($gbSet)));
 function bagi(float $a, float $b): ?float { return $b ? $a / $b : null; }
 function rp(?float $n): string { return $n === null ? '–' : 'Rp' . number_format(round($n), 0, ',', '.'); }
 function an(?float $n): string { return $n === null ? '–' : number_format(round($n), 0, ',', '.'); }
@@ -237,6 +247,7 @@ $url = function (array $x) use ($merk, $tab, $bln) { return '?' . http_build_que
 ?><!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Data Ads — Montera</title><link rel="icon" type="image/png" href="assets/montera-icon.png"><link rel="apple-touch-icon" href="assets/montera-icon.png">
 <style>
+.isian-tim{color:#94a3b8;font-size:11px;font-weight:400;white-space:nowrap}
 .judul-ikon{display:inline-flex;align-items:center;gap:8px}.judul-ikon img{display:block;flex:none}
 :root{--w:<?= $warna ?>;--bg:#f4f6fa;--teks:#0f172a;--redup:#64748b;--garis:#e8ebf1}
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--teks);font-size:14px}
@@ -364,7 +375,8 @@ table.lap tr.ket-kosong td{font-size:12.5px!important;color:#64748b!important;fo
   <?php if (!$gbSv['valid']): /* [gerbang 28 Nov] status cek: tim singkat, admin alasan */ ?><div class="ket" style="margin:0 0 8px;padding:6px 10px;border-radius:8px;<?= $gbAdm && $gbSv['tingkat'] === 'gagal' ? 'background:#fef2f2;color:#991b1b' : 'background:#f1f5f9;color:#475569' ?>">
     <?= $gbAdm ? ($gbSv['tingkat'] === 'gagal' ? '❌ <b>Gagal cek — ditahan dari tim</b>: ' : '⏳ <b>Belum valid</b>: ') . e(implode('; ', $gbSv['alasan'])) . ' · <a href="' . e(GB_PERLU_DICEK) . '">Perlu dicek</a>'
                : '⏳ <b>Sedang dicek</b> — ' . ($gbSet ? 'baris bertanda "sedang dicek" ditahan sampai lolos pengecekan.' : 'angka sementara, bisa berubah.') ?></div><?php endif; ?>
-  <?php if ($a && $gbSet): ?><div class="ket">⏳ Ringkasan &amp; total bulan ini <b>sedang dicek</b> — tampil lagi setelah semua tanggal lolos pengecekan.</div>
+  <?php if ($gbSet): ?><div class="ket" style="margin:0 0 8px;padding:6px 10px;border-radius:8px;background:#fffbeb;color:#92400e">⏳ <b><?= e($gbTglTeks) ?> sedang dicek</b>: <?= e(implode(' · ', array_unique(array_values($gbAlasan)))) ?>. Total &amp; ringkasan bulan ini <b>tidak termasuk</b> tanggal itu sampai lolos pengecekan.</div><?php endif; ?>
+  <?php if ($a && isset($gbSet[$a['t']])): ?><div class="ket">⏳ Laporan harian <?= e($label($a['t'])) ?> sedang dicek — tampil setelah lolos pengecekan.</div>
   <?php elseif ($a): ?>
   <?php $rk = '*Laporan ' . ucfirst($merk) . ' — ' . $label($a['t']) . "*\n"
       . 'Omset Shopee: ' . rp($a['so']) . "\n" . 'Pesanan: ' . an($a['sp']) . "\n" . 'ROAS Shopee: ' . rs(($a['sr'] ?? bagi($a['so'], $a['sc']))) . "\n"
@@ -432,17 +444,16 @@ table.lap tr.ket-kosong td{font-size:12.5px!important;color:#64748b!important;fo
     <?php $romiW = function ($v) { if ($v === null) return '–'; $k = $v < 2.5 ? 'rw-m' : ($v < 3 ? 'rw-h' : 'rw-b'); return '<span class="rw ' . $k . '">' . rs($v) . '</span>'; }; ?>
     <tbody><?php foreach ($HARI_T as $r): $sh = ($r['sc'] || $r['so']); $mt = (bool)$r['mc']; $lewat = $r['t'] <= date('Y-m-d');
       $kos = function ($ok, $v) { return $ok ? $v : '<span class="kosong">—</span>'; }; ?>
-    <?php if (isset($gbSet[$r['t']])): /* [gerbang 28 Nov] tanggal gagal cek → tim tidak melihat angkanya */ ?><tr><td title="<?= e($label($r['t'])) ?>"><?= e($pendek($r['t'])) ?></td><td colspan="15" style="color:#94a3b8;font-weight:600;text-align:left">⏳ sedang dicek — angka ditahan sampai lolos pengecekan</td></tr><?php continue; endif; ?>
+    <?php if (isset($gbSet[$r['t']])): /* [gerbang 28 Nov] tanggal gagal cek → tim tidak melihat angkanya */ ?><tr><td title="<?= e($label($r['t'])) ?>"><?= e($pendek($r['t'])) ?></td><td colspan="15" style="color:#92400e;font-weight:600;text-align:left">⏳ sedang dicek — <?= e($gbAlasan[$r['t']] ?? 'angka ditahan sampai lolos pengecekan') ?></td></tr><?php continue; endif; ?>
     <tr class="<?= !$sh && !$mt ? 'baris-kosong' : '' ?>">
       <td title="<?= e($label($r['t'])) ?>"><?= e($pendek($r['t'])) ?><?= ($mt && !$sh && $lewat) ? ' <span class="lenc-w">Shopee belum diisi</span>' : '' ?></td>
-      <td><?= $kos($sh, rp($r['sc'])) ?></td><td><?= $kos($sh, ps(bagi($r['sc'], $r['ca']))) ?></td><td><?= $kos($sh, rp($r['so'])) ?></td><td><?= $kos($sh, an($r['sp'])) ?></td><td><?= $kos($sh, rp(bagi($r['sc'], $r['sp']))) ?></td><td><?= $kos($sh, rs($r['sr'] ?? bagi($r['so'], $r['sc']))) ?></td>
+      <td><?= $kos($sh, rp($r['sc'])) ?><?= ($sh && $r['st'] !== null) ? '<br><small class="isian-tim" title="Cost = Shopee Ads (API resmi, sama dengan Laporan ERP). Isian tim di sheet berbeda.">isian tim ' . rp($r['st']) . '</small>' : '' ?></td><td><?= $kos($sh, ps(bagi($r['sc'], $r['ca']))) ?></td><td><?= $kos($sh, rp($r['so'])) ?></td><td><?= $kos($sh, an($r['sp'])) ?></td><td><?= $kos($sh, rp(bagi($r['sc'], $r['sp']))) ?></td><td><?= $kos($sh, rs($r['sr'] ?? bagi($r['so'], $r['sc']))) ?></td>
       <td><?= $kos($mt, rp($r['mc'])) ?></td><td><?= $kos($mt, rp($r['mo'])) ?></td><td><?= $kos($mt, an($r['mp'])) ?></td><td><?= $kos($mt, rp(bagi($r['mc'], $r['mp']))) ?></td><td><?= $kos($mt, rs(bagi($r['mo'], $r['mc']))) ?></td><td><?= $kos($mt, an($r['ma'])) ?></td>
       <td><?= $kos($sh || $mt, rp($r['ca'])) ?></td><td><?= $kos($sh, rp(bagi($r['ca'], $r['sp']))) ?></td><td><?= $kos($sh, $romiW(bagi($r['so'], $r['ca']))) ?></td>
     </tr><?php endforeach; ?>
     <?php if ($sembunyi): $s1 = (int)date('j', strtotime($sembunyi[0]['t'])); $s2 = (int)date('j', strtotime($sembunyi[count($sembunyi) - 1]['t'])); ?>
     <tr class="ket-kosong"><td colspan="16"><?= $s1 === $s2 ? $s1 : $s1 . '–' . $s2 ?> <?= e(substr($NB[$bl], 0, 3)) ?> belum ada data</td></tr><?php endif; ?></tbody>
-    <?php if ($isi && $gbSet): ?><tfoot><tr><td>Total <?= e(substr($NB[$bl], 0, 3) . ' ' . $th) ?></td><td colspan="15" style="color:#94a3b8;text-align:left">⏳ sedang dicek</td></tr></tfoot>
-    <?php elseif ($isi): ?><tfoot><tr><td title="<?= e($NB[$bl] . ' ' . $th) ?>">Total <?= e(substr($NB[$bl], 0, 3) . ' ' . $th) ?></td><td><?= rp($TOT['sc']) ?></td><td><?= ps(bagi($TOT['sc'], $TOT['ca'])) ?></td><td><?= rp($TOT['so']) ?></td><td><?= an($TOT['sp']) ?></td><td><?= rp(bagi($TOT['sc'], $TOT['sp'])) ?></td><td><?= rs($avgS) ?></td>
+    <?php if ($isi): ?><tfoot><tr><td title="<?= e($NB[$bl] . ' ' . $th . ($gbSet ? ' — tidak termasuk ' . $gbTglTeks . ' (sedang dicek)' : '')) ?>">Total <?= e(substr($NB[$bl], 0, 3) . ' ' . $th) ?><?= $gbSet ? '<br><small style="font-weight:400;color:#92400e">tanpa ' . e($gbTglTeks) . ' (sedang dicek)</small>' : '' ?></td><td><?= rp($TOT['sc']) ?></td><td><?= ps(bagi($TOT['sc'], $TOT['ca'])) ?></td><td><?= rp($TOT['so']) ?></td><td><?= an($TOT['sp']) ?></td><td><?= rp(bagi($TOT['sc'], $TOT['sp'])) ?></td><td><?= rs($avgS) ?></td>
       <td><?= rp($TOT['mc']) ?></td><td><?= rp($TOT['mo']) ?></td><td><?= an($TOT['mp']) ?></td><td><?= rp(bagi($TOT['mc'], $TOT['mp'])) ?></td><td><?= rs($avgM) ?></td><td><?= an($TOT['ma']) ?></td>
       <td><?= rp($TOT['ca']) ?></td><td><?= rp(bagi($TOT['ca'], $TOT['sp'])) ?></td><td><?= rs($avgA) ?></td></tr></tfoot><?php endif; ?>
   </table></div>

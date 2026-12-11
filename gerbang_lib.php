@@ -26,3 +26,23 @@ function gb_akun_tahan(): array {
     $out = []; foreach ($cek['akun'] ?? [] as $id => $p) if (($p['status'] ?? '') === 'selisih' && !empty($cek['tanggal'])) $out[(string)$id] = (string)$cek['tanggal'];
     return $out;
 }
+
+/** [11 Des 2026, Mufti] alasan SINGKAT per tanggal yang ditahan (bahasa biasa, untuk tim): dari rincian validasi iklan (validasi-terakhir.json selisih_rinci)
+ *  lalu status per bagian (validasi-hari.json). Tidak ada rincian → alasan umum per bagian. */
+function gb_alasan_tanggal(array $tgl, string $merk): array {
+    $rp = fn($v) => 'Rp' . number_format(round((float)$v), 0, ',', '.');
+    $v = json_decode((string)@file_get_contents('/var/lib/montera-ads/validasi-terakhir.json'), true) ?: [];
+    $vh = json_decode((string)@file_get_contents('/var/lib/montera-status/validasi-hari.json'), true) ?: [];
+    $NAMA = ['iklan' => 'cek iklan (Meta/Shopee Ads vs sumber) belum lolos', 'order' => 'jumlah pesanan beda dengan API marketplace', 'omzet' => 'omset beda dengan Seller Center'];
+    $out = [];
+    foreach ($tgl as $t) {
+        $r = [];
+        foreach ($v['selisih_rinci'] ?? [] as $x) if (($x['t'] ?? '') === $t) {
+            $lain = strtolower((string)($x['brand'] ?? '')) !== strtolower($merk);
+            $r[] = ($lain ? ucfirst((string)$x['brand']) . ': ' : '') . trim(($x['kol'] ?? '') . ' ' . ($x['sumber'] ?? '')) . ' ' . $rp($x['nilai'] ?? 0) . ' vs acuan ' . $rp($x['acuan'] ?? 0);
+        }
+        if (!$r) foreach ($NAMA as $b => $nm) if (($vh[$b][$t]['s'] ?? '') === 'err') $r[] = $nm . (isset($vh[$b][$t]['w']) ? ' (dicek ' . date('d/m H:i', strtotime($vh[$b][$t]['w'])) . ')' : '');
+        $out[$t] = $r ? implode('; ', array_slice(array_unique($r), 0, 3)) : 'menunggu hasil pengecekan';
+    }
+    return $out;
+}
