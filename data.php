@@ -208,7 +208,7 @@ if ($sheetAda) {
     $ME = []; foreach ($q->fetchAll() as $r) $ME[$r['tanggal']] = $r;
 }
 
-/* [11 Des 2026, Mufti 106b] Cost & ROAS Shopee = API Shopee Ads 2036695 (SAMA dengan Laporan ERP); isian tim di sheet = pembanding (tampil kecil kalau beda).
+/* [11 Des 2026] Cost Shopee = isian tim (total Biaya dashboard Iklan Shopee SC); API Shopee Ads 2036695 hanya pengisi tanggal yang sheet-nya kosong.
    Berkas dari /opt/montera-status/shopee_ads_harian.php (cron 10 mnt). Input Shopee tetap menampilkan isian tim. */
 $SAPI = (json_decode((string)@file_get_contents('/var/lib/montera-ads/shopee-ads-api.json'), true) ?: [])['data'][$merk] ?? [];
 $HARI = []; $TOT = ['sc' => 0, 'so' => 0, 'sp' => 0, 'mc' => 0, 'mo' => 0, 'mp' => 0, 'ma' => 0, 'ca' => 0, 'n' => 0];
@@ -218,7 +218,9 @@ for ($d = 1; $d <= $jml; $d++) {
     $r = ['t' => $t, 'sc' => (float)($s['cost'] ?? 0), 'so' => (float)($s['omset'] ?? 0), 'sp' => (float)($s['pesanan'] ?? 0), 'sr' => (isset($s['roas']) && $s['roas'] !== null) ? (float)$s['roas'] : null,
           'mc' => (float)($m['s'] ?? 0), 'mo' => (float)($m['o'] ?? 0), 'mp' => (float)($m['p'] ?? 0), 'ma' => (float)($m['a'] ?? 0)];
     $r['st'] = null; $ap = $t < date('Y-m-d') ? ($SAPI[$t] ?? null) : null;
-    if ($ap && $ap['cost'] > 0) { if (abs($r['sc'] - $ap['cost']) >= 1 && $r['sc'] > 0) $r['st'] = $r['sc']; $r['sc'] = (float)$ap['cost']; $r['sr'] = $ap['gmv'] / $ap['cost']; }
+    // [11 Des 2026 siang, Mufti] "pakai angka = total Biaya dashboard Iklan Shopee Seller Center, jangan angka yang kurang": API get_all_cpc_ads Prepare 1–4,4% DI BAWAH
+    // isian tim (SC) karena jenis iklan yang tidak ada di endpoint (bukan jam: API final sejak 00:20 H+1) → isian tim (SC) dipakai; API HANYA kalau sheet kosong.
+    if ($ap && $ap['cost'] > 0 && $r['sc'] <= 0) { $r['sc'] = (float)$ap['cost']; $r['sr'] = $ap['gmv'] / $ap['cost']; }
     $r['ca'] = $r['sc'] + $r['mc']; $r['isi'] = ($r['sc'] || $r['so'] || $r['mc']);
     $HARI[$t] = $r;
     if ($r['isi']) { foreach (['sc', 'so', 'sp', 'mc', 'mo', 'mp', 'ma', 'ca'] as $k) $TOT[$k] += $r[$k]; $TOT['n']++; }
@@ -447,7 +449,7 @@ table.lap tr.ket-kosong td{font-size:12.5px!important;color:#64748b!important;fo
     <?php if (isset($gbSet[$r['t']])): /* [gerbang 28 Nov] tanggal gagal cek → tim tidak melihat angkanya */ ?><tr><td title="<?= e($label($r['t'])) ?>"><?= e($pendek($r['t'])) ?></td><td colspan="15" style="color:#92400e;font-weight:600;text-align:left">⏳ sedang dicek — <?= e($gbAlasan[$r['t']] ?? 'angka ditahan sampai lolos pengecekan') ?></td></tr><?php continue; endif; ?>
     <tr class="<?= !$sh && !$mt ? 'baris-kosong' : '' ?>">
       <td title="<?= e($label($r['t'])) ?>"><?= e($pendek($r['t'])) ?><?= ($mt && !$sh && $lewat) ? ' <span class="lenc-w">Shopee belum diisi</span>' : '' ?></td>
-      <td><?= $kos($sh, rp($r['sc'])) ?><?= ($sh && $r['st'] !== null) ? '<br><small class="isian-tim" title="Cost = Shopee Ads (API resmi, sama dengan Laporan ERP). Isian tim di sheet berbeda.">isian tim ' . rp($r['st']) . '</small>' : '' ?></td><td><?= $kos($sh, ps(bagi($r['sc'], $r['ca']))) ?></td><td><?= $kos($sh, rp($r['so'])) ?></td><td><?= $kos($sh, an($r['sp'])) ?></td><td><?= $kos($sh, rp(bagi($r['sc'], $r['sp']))) ?></td><td><?= $kos($sh, rs($r['sr'] ?? bagi($r['so'], $r['sc']))) ?></td>
+      <td><?= $kos($sh, rp($r['sc'])) ?></td><td><?= $kos($sh, ps(bagi($r['sc'], $r['ca']))) ?></td><td><?= $kos($sh, rp($r['so'])) ?></td><td><?= $kos($sh, an($r['sp'])) ?></td><td><?= $kos($sh, rp(bagi($r['sc'], $r['sp']))) ?></td><td><?= $kos($sh, rs($r['sr'] ?? bagi($r['so'], $r['sc']))) ?></td>
       <td><?= $kos($mt, rp($r['mc'])) ?></td><td><?= $kos($mt, rp($r['mo'])) ?></td><td><?= $kos($mt, an($r['mp'])) ?></td><td><?= $kos($mt, rp(bagi($r['mc'], $r['mp']))) ?></td><td><?= $kos($mt, rs(bagi($r['mo'], $r['mc']))) ?></td><td><?= $kos($mt, an($r['ma'])) ?></td>
       <td><?= $kos($sh || $mt, rp($r['ca'])) ?></td><td><?= $kos($sh, rp(bagi($r['ca'], $r['sp']))) ?></td><td><?= $kos($sh, $romiW(bagi($r['so'], $r['ca']))) ?></td>
     </tr><?php endforeach; ?>
