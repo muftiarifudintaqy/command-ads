@@ -137,3 +137,8 @@
    Rollback: /root/rollback-ads-cocok-20261207.sh.
    Cek pertama 07/12 (16:33–17:12, 8 Sep–6 Des = 90 hari × 43 akun = 3.870 akun-hari, level akun & jumlah level iklan): 3.860 cocok langsung, 10 diperbaiki otomatis
    (semua 6 Des = H-1, spend beda Rp2–109 karena Meta masih menambah; purchase & value sama), 0 tetap beda, 0 galat → 3.870/3.870 cocok Meta.
+
+## Data.php pasca domain down (Mufti 11/12/2026)
+- Baris tanggal yang ditahan gerbang WAJIB menampilkan alasan singkat (gb_alasan_tanggal); total & ringkasan bulan tetap tampil tanpa tanggal itu + catatan "tidak termasuk …".
+- Cost & ROAS Shopee = API Shopee Ads 2036695 (berkas /var/lib/montera-ads/shopee-ads-api.json dari ERP, cron 10 mnt) = Laporan ERP; isian tim = pembanding kecil. Input Shopee tetap isian tim.
+- validasi-harian.php: Cost Shopee isian tim ≠ API = info pembanding, BUKAN selisih (dulu membuat 08 Des "sedang dicek"). Rincian di ERP CLAUDE.md aturan 110g.
