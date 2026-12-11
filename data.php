@@ -15,6 +15,48 @@ session_write_close();
 $db = ma_db();
 
 /* ===================== AKSI (simpan) ===================== */
+/* [11 Des 2026, Mufti] COST SHOPEE = Produk + Toko+ (API 2036695 otomatis) + Banner Max + Banner Halaman Pencarian + Live (input tim / unggah "Download Data" SC).
+   Open API tidak punya Iklan Live/Banner (dicek 08/12 Prepare: total Rp8.075.771 = Seller Center). Total ditulis ke Cost (sheet + shopee_harian) otomatis. */
+function sj_api(string $mk, string $tgl): ?float { $a = (json_decode((string)@file_get_contents('/var/lib/montera-ads/shopee-ads-api.json'), true) ?: [])['data'][$mk][$tgl]['cost'] ?? null; return $a === null ? null : (float)$a; }
+function sj_angka(string $v): ?float {
+    $v = trim(str_ireplace(['rp', 'idr', ' ', "\xc2\xa0"], '', $v)); if ($v === '' || !preg_match('/\d/', $v)) return null;
+    if (strpos($v, ',') !== false && strpos($v, '.') !== false) $v = strrpos($v, ',') > strrpos($v, '.') ? str_replace(',', '.', str_replace('.', '', $v)) : str_replace(',', '', $v);
+    elseif (strpos($v, ',') !== false) $v = preg_match('/,\d{3}(,|$)/', $v) ? str_replace(',', '', $v) : str_replace(',', '.', $v);
+    elseif (preg_match('/^\d{1,3}(\.\d{3})+$/', $v)) $v = str_replace('.', '', $v);
+    return is_numeric($v) ? (float)$v : null;
+}
+/** baca berkas "Download Data" Iklan Shopee (CSV/XLSX): jumlahkan kolom Biaya untuk baris berjenis Live & Banner. Format belum pernah dilihat → hasil WAJIB dicek tim. */
+function sj_baca_unggah(string $f, string $ext): array {
+    $rows = [];
+    if ($ext === 'csv') { $h = fopen($f, 'r'); $l1 = (string)fgets($h); rewind($h); $dl = substr_count($l1, ';') > substr_count($l1, ',') ? ';' : (substr_count($l1, "\t") > substr_count($l1, ',') ? "\t" : ',');
+        while (($r = fgetcsv($h, 0, $dl, '"', '\\')) !== false) $rows[] = $r; fclose($h); }
+    elseif (in_array($ext, ['xlsx', 'xls'], true) && is_file('/var/www/skinlyfe-erp/vendor/autoload.php')) { require_once '/var/www/skinlyfe-erp/vendor/autoload.php';
+        $rows = \PhpOffice\PhpSpreadsheet\IOFactory::load($f)->getActiveSheet()->toArray(null, true, true, false); }
+    $kB = null; $hasil = ['live' => null, 'banner' => null, 'baris' => 0];
+    foreach ($rows as $r) {
+        $r = array_map(fn($x) => trim((string)$x), (array)$r);
+        if ($kB === null) { foreach ($r as $i => $x) if (preg_match('/^(biaya|expense|cost|spend)\b/i', $x)) { $kB = $i; break; } continue; }
+        $teks = strtolower(implode(' ', array_diff_key($r, [$kB => 1]))); $b = sj_angka((string)($r[$kB] ?? '')); if ($b === null) continue;
+        if (preg_match('/\b(total|jumlah)\b/', $teks)) continue;
+        if (str_contains($teks, 'live')) { $hasil['live'] = ($hasil['live'] ?? 0) + $b; $hasil['baris']++; }
+        elseif (str_contains($teks, 'banner')) { $hasil['banner'] = ($hasil['banner'] ?? 0) + $b; $hasil['baris']++; }
+    }
+    $hasil['kolom_biaya'] = $kB !== null; return $hasil;
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['berkas'])) {   // unggah "Download Data" Iklan Shopee (cadangan)
+    header('Content-Type: application/json; charset=utf-8');
+    $jw = function (array $x) { echo json_encode($x, JSON_UNESCAPED_UNICODE); exit; };
+    if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) $jw(['ok' => false, 'pesan' => 'Sesi habis, muat ulang halaman.']);
+    $mk = ($_POST['merek'] ?? '') === 'skinlyfe' ? 'skinlyfe' : 'prepare'; $tgl = (string)($_POST['tanggal'] ?? '');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl) || $tgl >= date('Y-m-d')) $jw(['ok' => false, 'pesan' => 'Pilih tanggal (sampai kemarin).']);
+    $fl = $_FILES['berkas']; $ext = strtolower(pathinfo((string)$fl['name'], PATHINFO_EXTENSION));
+    if (($fl['error'] ?? 1) !== 0 || !in_array($ext, ['csv', 'xlsx', 'xls'], true) || $fl['size'] > 5 * 1024 * 1024) $jw(['ok' => false, 'pesan' => 'Berkas harus CSV/XLSX hasil "Download Data" Iklan Shopee, maks 5 MB.']);
+    $dir = '/var/lib/montera-ads/unggah-shopee'; @mkdir($dir, 0750, true);
+    $simpan = "$dir/$mk-$tgl-" . date('YmdHis') . ".$ext"; if (!move_uploaded_file($fl['tmp_name'], $simpan)) $jw(['ok' => false, 'pesan' => 'Berkas gagal disimpan.']);
+    try { $h = sj_baca_unggah($simpan, $ext); } catch (Throwable $e) { $jw(['ok' => false, 'pesan' => 'Berkas tidak terbaca: ' . $e->getMessage()]); }
+    if (!$h['kolom_biaya'] || !$h['baris']) $jw(['ok' => false, 'pesan' => 'Kolom Biaya / baris Live-Banner tidak ditemukan di berkas ini. Isi Biaya Live & Banner manual; berkas disimpan untuk dicek Mufti.']);
+    $jw(['ok' => true, 'live' => (int)round($h['live'] ?? 0), 'banner' => (int)round($h['banner'] ?? 0), 'baris' => $h['baris'], 'pesan' => 'Terbaca dari berkas — CEK angkanya, lalu tekan Simpan.']);
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Content-Type: application/json; charset=utf-8');
     $in = json_decode((string)file_get_contents('php://input'), true) ?: [];
@@ -44,6 +86,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->prepare("INSERT INTO log_ubah (pengguna, merek, tanggal, kolom, lama, baru) VALUES (?,?,?,?,?,?)")
                ->execute([$user, $mk, $tgl, $kol, $lama === false ? null : (string)$lama, $nilai === null ? null : (string)$nilai]);
             $jawab(['ok' => true, 'oleh' => $user, 'jam' => date('H:i'), 'sheet' => $kol === 'catatan' ? '' : 'masuk sheet ✓', 'nilai_sheet' => $dariSheet]);
+        }
+        if ($aksi === 'shopee_jenis') {   // [11 Des] Biaya Live / Banner → total Cost = API (Produk+Toko+) + Live + Banner → sheet + shopee_harian
+            $mk = ($in['merek'] ?? '') === 'skinlyfe' ? 'skinlyfe' : 'prepare'; $tgl = (string)($in['tanggal'] ?? '');
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl) || $tgl >= date('Y-m-d')) $jawab(['ok' => false, 'pesan' => 'Tanggal tidak valid (sampai kemarin)']);
+            $live = trim((string)($in['live'] ?? '')) === '' ? null : (int)preg_replace('/\D/', '', (string)$in['live']);
+            $banner = trim((string)($in['banner'] ?? '')) === '' ? null : (int)preg_replace('/\D/', '', (string)$in['banner']);
+            $api = sj_api($mk, $tgl);
+            if ($api === null) $jawab(['ok' => false, 'pesan' => 'Biaya Produk + Toko+ dari API Shopee untuk tanggal ini belum ada. Isi Cost total manual.']);
+            $total = (int)round($api + (float)($live ?? 0) + (float)($banner ?? 0));
+            $j = ma_post_sheet_raw(['merek' => $mk, 'tanggal' => $tgl, 'cost' => $total]);
+            if (empty($j['ok'])) $jawab(['ok' => false, 'pesan' => 'Gagal menulis ke sheet: ' . ($j['error'] ?? 'sheet tidak menjawab') . '. Angka tidak disimpan.']);
+            $q = $db->prepare("SELECT cost FROM shopee_harian WHERE merek = ? AND tanggal = ?"); $q->execute([$mk, $tgl]); $lama = $q->fetchColumn();
+            $db->prepare("INSERT INTO shopee_harian (merek, tanggal, cost, sumber, diubah_oleh, diubah_at) VALUES (?,?,?,'sistem',?,NOW())
+                ON DUPLICATE KEY UPDATE cost = VALUES(cost), sumber = 'sistem', diubah_oleh = VALUES(diubah_oleh), diubah_at = NOW()")->execute([$mk, $tgl, $total, $user]);
+            $db->prepare("INSERT INTO shopee_biaya_jenis (merek, tanggal, api_produk_toko, live, banner, sisa_tim, sumber, diubah_oleh, diubah_at) VALUES (?,?,?,?,?,NULL,?,?,NOW())
+                ON DUPLICATE KEY UPDATE api_produk_toko = VALUES(api_produk_toko), live = VALUES(live), banner = VALUES(banner), sisa_tim = NULL, sumber = VALUES(sumber), diubah_oleh = VALUES(diubah_oleh), diubah_at = NOW()")
+               ->execute([$mk, $tgl, (int)round($api), $live, $banner, (string)($in['sumber'] ?? 'input'), $user]);
+            $db->prepare("INSERT INTO log_ubah (pengguna, merek, tanggal, kolom, lama, baru) VALUES (?,?,?,?,?,?)")
+               ->execute([$user . ' (API ' . (int)round($api) . ' + Live ' . (int)($live ?? 0) . ' + Banner ' . (int)($banner ?? 0) . ')', $mk, $tgl, 'cost', $lama === false || $lama === null ? null : (string)$lama, (string)$total]);
+            $ls = ma_sheet_cache($mk, (int)substr($tgl, 0, 4), (int)substr($tgl, 5, 2), true);
+            $jawab(['ok' => true, 'oleh' => $user, 'jam' => date('H:i'), 'api' => (int)round($api), 'total' => $total, 'nilai_sheet' => $ls['data'][$tgl]['SHOPEE|cost'] ?? null]);
         }
         if ($aksi === 'meta') {
             $aid = (int)($in['akun'] ?? 0); $tgl = (string)($in['tanggal'] ?? ''); $kol = (string)($in['kolom'] ?? '');
@@ -523,18 +586,25 @@ table.lap tr.ket-kosong td{font-size:12.5px!important;color:#64748b!important;fo
   </tbody></table></div><?php endif; ?>
 
 <?php elseif ($tab === 'input'): ?>
-  <div class="ket">Isi <b>Cost, Omset, Pesanan</b> dari Seller Center di kotak putih. Presentase Shopee Ads, CPR, dan ROAS dihitung otomatis seperti di sheet. Tersimpan otomatis dan ikut ke sheet.</div>
+  <?php $JN = []; $qj = $db->prepare("SELECT * FROM shopee_biaya_jenis WHERE merek = ? AND tanggal BETWEEN ? AND ?"); $qj->execute([$merk, $awal, $akhir]); foreach ($qj->fetchAll() as $x) $JN[$x['tanggal']] = $x; ?>
+  <div class="ket"><b>Cost Shopee = Produk + Toko+ (otomatis dari API Shopee) + Banner (Max + Halaman Pencarian) + Live.</b> Cukup isi <b>Biaya Live</b> &amp; <b>Biaya Banner</b> dari Iklan Shopee Seller Center — Cost terisi sendiri &amp; ikut ke sheet.
+    Cadangan: <label class="unggah-shopee">unggah berkas "Download Data" Iklan Shopee <input type="date" id="uTgl" max="<?= e(date('Y-m-d', strtotime('-1 day'))) ?>" value="<?= e(date('Y-m-d', strtotime('-1 day'))) ?>"> <input type="file" id="uBerkas" accept=".csv,.xlsx,.xls"></label> <span id="uPesan"></span></div>
+  <div class="ket">Isi <b>Omset, Pesanan</b> dari Seller Center di kotak putih. Presentase Shopee Ads, CPR, dan ROAS dihitung otomatis seperti di sheet. Tersimpan otomatis dan ikut ke sheet.</div>
   <style>
   .lsh td{padding:3px 6px!important}.lsh .inp{border:1px solid #dfe3ea;border-radius:8px;padding:7px 9px;width:140px}.lsh .inp.cat{width:230px}
   .lsh td.h{color:#64748b;background:#fafbfd}.lsh .inp::placeholder{color:#cbd5e1}
   </style>
   <div class="tabel"><table class="lsh">
-    <thead><tr><th></th><th colspan="6">SHOPEE</th><th colspan="2"></th></tr>
-    <tr><th>Tanggal</th><th>Cost</th><th>Presentase Shopee Ads</th><th>Omset</th><th>Pesanan</th><th>CPR</th><th>ROAS</th><th>Catatan</th><th>Terakhir diubah</th></tr></thead>
+    <thead><tr><th></th><th colspan="3">RINCIAN COST</th><th colspan="6">SHOPEE</th><th colspan="2"></th></tr>
+    <tr><th>Tanggal</th><th>Produk + Toko+ (API)</th><th>Biaya Live</th><th>Biaya Banner</th><th>Cost</th><th>Presentase Shopee Ads</th><th>Omset</th><th>Pesanan</th><th>CPR</th><th>ROAS</th><th>Catatan</th><th>Terakhir diubah</th></tr></thead>
     <tbody><?php foreach ($HARI as $t => $r): $s = $SH[$t] ?? []; $depan = $t > date('Y-m-d') ? 'disabled' : '';
       $nilai = function ($k) use ($s) { return isset($s[$k]) && $s[$k] !== null ? e(number_format((float)$s[$k], 0, ',', '.')) : ''; }; ?>
     <tr data-t="<?= e($t) ?>" data-mc="<?= (float)$r['mc'] ?>">
       <td><?= e($label($t)) ?></td>
+      <?php $jn = $JN[$t] ?? []; $apiT = $t < date('Y-m-d') && isset($SAPI[$t]) ? (float)$SAPI[$t]['cost'] : null; $rb = fn($v) => $v === null || $v === '' ? '' : e(number_format((float)$v, 0, ',', '.')); ?>
+      <td class="h" data-api="<?= $apiT === null ? '' : (int)round($apiT) ?>"><?= $apiT === null ? '<span class="kosong">—</span>' : $rb($apiT) ?></td>
+      <td><input class="inp jn" data-j="live" inputmode="numeric" placeholder="<?= isset($jn['sisa_tim']) && $jn['sisa_tim'] !== null ? 'belum dirinci' : '—' ?>" style="width:110px" value="<?= $rb($jn['live'] ?? null) ?>" <?= $depan ?: ($apiT === null ? 'disabled' : '') ?>></td>
+      <td><input class="inp jn" data-j="banner" inputmode="numeric" placeholder="—" style="width:110px" value="<?= $rb($jn['banner'] ?? null) ?>" <?= $depan ?: ($apiT === null ? 'disabled' : '') ?>></td>
       <td><input class="inp" data-k="cost" inputmode="numeric" placeholder="—" value="<?= $nilai('cost') ?>" <?= $depan ?>></td>
       <td class="h h-pct"></td>
       <td><input class="inp" data-k="omset" inputmode="numeric" placeholder="—" value="<?= $nilai('omset') ?>" <?= $depan ?>></td>
@@ -911,7 +981,32 @@ function tabBaru() {
   }, 10000);
 })();
 function kirim(data) { return fetch('data.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF': CSRF }, body: JSON.stringify(data) }).then(function (r) { return r.json(); }); }
-document.querySelectorAll('input.inp').forEach(function (el) {
+/* [11 Des] Biaya Live / Banner → Cost total otomatis (API + Live + Banner) */
+document.querySelectorAll('input.inp.jn').forEach(function (el) {
+  el.addEventListener('input', function () { var d = el.value.replace(/\D/g, ''); el.value = d ? Number(d).toLocaleString('id-ID') : ''; });
+  el.addEventListener('change', function () { simpanJenis(el.closest('tr'), 'input'); });
+});
+function simpanJenis(tr, sumber) {
+  var st = tr.querySelector('.st'), L = tr.querySelector('[data-j=live]'), B = tr.querySelector('[data-j=banner]'), C = tr.querySelector('[data-k=cost]');
+  st.className = 'st'; st.textContent = 'menyimpan…';
+  return kirim({ aksi: 'shopee_jenis', merek: MERK, tanggal: tr.dataset.t, live: L.value, banner: B.value, sumber: sumber }).then(function (h) {
+    if (h.ok) { C.value = Math.round(h.nilai_sheet !== null && h.nilai_sheet !== undefined ? h.nilai_sheet : h.total).toLocaleString('id-ID'); st.className = 'st ok'; st.textContent = '✓ Cost = API ' + h.api.toLocaleString('id-ID') + ' + Live + Banner · ' + h.oleh + ' · ' + h.jam + ' · masuk sheet ✓'; }
+    else { st.className = 'st salah'; st.textContent = h.pesan; }
+  }).catch(function () { st.className = 'st salah'; st.textContent = 'gagal, coba lagi'; });
+}
+(function () { var f = document.getElementById('uBerkas'); if (!f) return;
+  f.addEventListener('change', function () { var p = document.getElementById('uPesan'), t = document.getElementById('uTgl').value; if (!f.files[0]) return;
+    var fd = new FormData(); fd.append('berkas', f.files[0]); fd.append('csrf', CSRF); fd.append('merek', MERK); fd.append('tanggal', t); p.textContent = 'membaca berkas…';
+    fetch('data.php', { method: 'POST', credentials: 'same-origin', body: fd }).then(function (r) { return r.json(); }).then(function (h) {
+      if (!h.ok) { p.textContent = h.pesan; f.value = ''; return; }
+      var tr = document.querySelector('tr[data-t="' + t + '"]'); if (!tr) { p.textContent = 'Tanggal ' + t + ' tidak ada di bulan ini — buka bulannya dulu.'; return; }
+      tr.querySelector('[data-j=live]').value = h.live.toLocaleString('id-ID'); tr.querySelector('[data-j=banner]').value = h.banner.toLocaleString('id-ID');
+      p.textContent = 'Terbaca: Live Rp' + h.live.toLocaleString('id-ID') + ' · Banner Rp' + h.banner.toLocaleString('id-ID') + ' (' + h.baris + ' baris). Cek angkanya — kalau benar tekan Simpan.';
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Simpan'; b.onclick = function () { b.disabled = true; simpanJenis(tr, 'unggah').then(function () { b.remove(); }); }; p.appendChild(b); f.value = '';
+    }).catch(function () { p.textContent = 'Gagal mengunggah, coba lagi.'; });
+  });
+})();
+document.querySelectorAll('input.inp:not(.jn)').forEach(function (el) {
   var awal = el.value;
   if (el.dataset.k !== 'catatan' && el.dataset.k !== 'roas') el.addEventListener('input', function () { var d = el.value.replace(/\D/g, ''); el.value = d ? Number(d).toLocaleString('id-ID') : ''; });
   el.addEventListener('change', function () {
