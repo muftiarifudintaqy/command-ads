@@ -142,3 +142,4 @@
 - Baris tanggal yang ditahan gerbang WAJIB menampilkan alasan singkat (gb_alasan_tanggal); total & ringkasan bulan tetap tampil tanpa tanggal itu + catatan "tidak termasuk …".
 - Cost Shopee = 1 angka = total "Biaya" dashboard Iklan Shopee SC (semua jenis iklan termasuk LIVE & Banner, bukan cuma Produk+Toko+) = isian tim; API 2036695 (Produk+Toko+ saja, berkas shopee-ads-api.json) hanya pengisi tanggal kosong. Sama dengan Laporan ERP & Run Rate. Tanpa teks "isian tim".
 - validasi-harian.php: Cost Shopee isian tim ≠ API = info pembanding, BUKAN selisih (dulu membuat 08 Des "sedang dicek"). Rincian di ERP CLAUDE.md aturan 110g.
+- Cost Shopee Ads = Produk + Toko+ + Banner Max + Banner Halaman Pencarian + Live (cek SC 08/12 Prepare Rp8.075.771). Input Shopee: Produk+Toko+ otomatis dari API, tim isi Biaya Live & Biaya Banner → Cost total ke sheet; unggah "Download Data" = cadangan. Validasi cek_cost_shopee.php 10:00/14:00 → lonceng kalau beda > Rp1.000.
