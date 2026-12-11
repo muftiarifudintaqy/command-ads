@@ -140,5 +140,5 @@
 
 ## Data.php pasca domain down (Mufti 11/12/2026)
 - Baris tanggal yang ditahan gerbang WAJIB menampilkan alasan singkat (gb_alasan_tanggal); total & ringkasan bulan tetap tampil tanpa tanggal itu + catatan "tidak termasuk …".
-- Cost & ROAS Shopee = API Shopee Ads 2036695 (berkas /var/lib/montera-ads/shopee-ads-api.json dari ERP, cron 10 mnt) = Laporan ERP; isian tim = pembanding kecil. Input Shopee tetap isian tim.
+- Cost Shopee = 1 angka = total "Biaya" dashboard Iklan Shopee SC (semua jenis iklan termasuk LIVE & Banner, bukan cuma Produk+Toko+) = isian tim; API 2036695 (Produk+Toko+ saja, berkas shopee-ads-api.json) hanya pengisi tanggal kosong. Sama dengan Laporan ERP & Run Rate. Tanpa teks "isian tim".
 - validasi-harian.php: Cost Shopee isian tim ≠ API = info pembanding, BUKAN selisih (dulu membuat 08 Des "sedang dicek"). Rincian di ERP CLAUDE.md aturan 110g.
